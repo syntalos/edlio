@@ -189,6 +189,26 @@ def test_load_video_tsync_keeps_frame_index_unitless() -> None:
     assert not hasattr(frame.index, 'units')
 
 
+def test_load_extended_json_metadata_keys(tmp_path: Path) -> None:
+    from edlio.dataio.jsondata import load_data
+
+    # Syntalos writes units only if the stream has them, and adds keys like the line labels
+    fname = tmp_path / 'events.json'
+    fname.write_text(
+        '{"collection_id": "01a22e9f-4bc6-7ee6-b6ae-d70009c23e0a",\n'
+        '"time_unit": "microseconds",\n'
+        '"signal_names": ["TestIn"],\n'
+        '"lines": [8],\n'
+        '"columns": ["timestamp_usec","line_id","value"],\n'
+        '"data": [\n[14682,8,1],\n[15003,8,0]\n]}\n',
+        encoding='utf-8',
+    )
+    dfs = list(load_data([fname], [], json_schema='extended-pandas'))
+    assert len(dfs) == 1
+    assert dfs[0].columns.tolist() == ['timestamp_usec', 'line_id', 'value']
+    assert dfs[0].values.tolist() == [[14682, 8, 1], [15003, 8, 0]]
+
+
 def test_load_json_csv(samples_dir: Path) -> None:
     jcstore = edlio.load(samples_dir / 'jsoncsv1')
     assert isinstance(jcstore, edlio.EDLCollection)

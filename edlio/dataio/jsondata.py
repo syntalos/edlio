@@ -46,10 +46,8 @@ def _read_pandas_extended_json(fname: Path) -> pd.DataFrame:
         with open(fname, 'r', encoding='utf-8') as f:
             jd = json.load(f)
 
-    jd.pop('collection_id')
-    jd.pop('time_unit')
-    jd.pop('data_unit')
-    df = pd.DataFrame(jd.pop('data'), columns=jd.pop('columns'))
+    # the other keys are metadata, which may or may not be there
+    df = pd.DataFrame(jd['data'], columns=jd['columns'])
 
     return df
 
