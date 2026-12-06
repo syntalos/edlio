@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import typing as T
+import warnings
 from pathlib import Path
 from collections.abc import Generator
 
@@ -28,6 +29,7 @@ import numpy as np
 from pint.facets.plain import PlainQuantity
 
 from .. import ureg
+from ..unit import EDLRecoveredWarning
 from ..dataset import EDLDataFile
 from .tsyncfile import TSyncFileMode
 
@@ -94,12 +96,27 @@ def _read_video_aux_data(
 
 
 def load_data(
-    part_paths: T.Iterable[Path], aux_data_entries: T.Sequence[EDLDataFile]
+    part_paths: T.Iterable[Path],
+    aux_data_entries: T.Sequence[EDLDataFile],
+    recovered: bool = False,
 ) -> T.Iterator[Frame]:
     """Entry point for automatic dataset loading.
 
     This function is used internally to load data from a video and expose
     it as stream of frames.
+
+    Parameters
+    ----------
+    part_paths
+        Paths of the video files, in order.
+    aux_data_entries
+        Auxiliary data of the dataset, used to find the frame timestamps.
+    recovered
+        The video was recovered from an interrupted recording. Its timestamps
+        are written in blocks, so a crash may leave a few frames at the end of
+        the video without one. If set, reading stops with a warning at the last
+        frame that has a timestamp, instead of raising an error.
+        This is set automatically for datasets with ``state = "recovered"``.
     """
     aux_data: EDLDataFile | None = None
     valid_timestamp_aux_keys = ['tsync', 'csv']
@@ -130,6 +147,22 @@ def load_data(
                 try:
                     index, time = next(sync_map_gen)
                 except StopIteration:
+                    vc.release()
+                    if recovered:
+                        if frame_index == 0:
+                            msg = 'Video "{}" has no timestamps at all.'.format(fname)
+                        else:
+                            msg = (
+                                'Video "{}" has more frames than timestamps, only the first {} '
+                                'frame(s) of this dataset have one.'
+                            ).format(fname, frame_index)
+                        warnings.warn(
+                            msg + ' The recording was interrupted, so we stop reading at the '
+                            'last frame with a timestamp.',
+                            EDLRecoveredWarning,
+                            stacklevel=2,
+                        )
+                        return
                     # The auxiliary timestamp data ran out before the video did,
                     # so the sync information does not cover all frames. We raise
                     # an error rather than letting StopIteration escape this

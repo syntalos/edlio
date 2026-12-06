@@ -351,3 +351,52 @@ def test_load_interrupted_recording(samples_dir: Path) -> None:
         edlio.load(samples_dir / 'interrupted1')
     with pytest.raises(edlio.EDLError, match='never finished'):
         edlio.load(samples_dir / 'interrupted1' / 'videos' / 'raw-video')
+
+
+def test_load_recovered_video(samples_dir: Path) -> None:
+    with pytest.warns(edlio.EDLRecoveredWarning, match='interrupted recording'):
+        coll = edlio.load(samples_dir / 'recovered1')
+    assert coll.state == 'recovered'
+    dset = coll.group_by_name('videos').dataset_by_name('camera')
+    assert dset.state == 'recovered'
+
+    # the video has 24 frames, but the crash left timestamps for only 20 of them
+    with pytest.warns(edlio.EDLRecoveredWarning, match='only the first 20 frame'):
+        frames = list(dset.read_data())
+    assert len(frames) == 20
+    assert frames[0].time == 51200 * ureg.usec
+    assert frames[-1].index == 19
+    assert frames[-1].time == (51200 + 19 * 40000) * ureg.usec
+
+
+def test_load_short_video_timestamps_raises(samples_dir: Path, tmp_path: Path) -> None:
+    import shutil
+
+    # the same data in a dataset that claims to be complete is an error
+    dset_dir = tmp_path / 'camera'
+    shutil.copytree(samples_dir / 'recovered1' / 'videos' / 'camera', dset_dir)
+    mf_fname = dset_dir / 'manifest.toml'
+    mf_fname.write_text(
+        mf_fname.read_text(encoding='utf-8').replace("state = 'recovered'\n", ''), encoding='utf-8'
+    )
+
+    dset = edlio.load(dset_dir)
+    assert dset.state == 'complete'
+    with pytest.raises(ValueError, match='shorter than the video'):
+        list(dset.read_data())
+
+
+def test_load_video_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
+    from .tsyncwriter import write_tsync
+
+    video_fname = samples_dir / 'recovered1' / 'videos' / 'camera' / '1c0d7e42-camera.mkv'
+    write_tsync(tmp_path / 'empty.tsync', [])
+    aux_data = EDLDataFile(tmp_path, file_type='tsync')
+    aux_data.parts.append(EDLDataPart('empty.tsync'))
+
+    with pytest.warns(edlio.EDLRecoveredWarning, match='no timestamps at all'):
+        frames = list(load_video_data([video_fname], [aux_data], recovered=True))
+    assert not frames
+
+    with pytest.raises(ValueError, match='ran out at frame 0'):
+        list(load_video_data([video_fname], [aux_data]))

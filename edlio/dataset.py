@@ -65,6 +65,8 @@ class EDLDataFile:
         media_type: str | None = None,
         file_type: str | None = None,
         unit_attrs: dict[str, T.Any] | None = None,
+        *,
+        dataset: EDLDataset | None = None,
     ):
         if not unit_attrs:
             unit_attrs = {}
@@ -73,6 +75,8 @@ class EDLDataFile:
         self._media_type = media_type
         self._file_type = file_type
         self._unit_attrs = unit_attrs
+        # the dataset this data belongs to, if any
+        self._dataset = dataset
         self._summary: str | None = None
         self.parts = []
 
@@ -205,6 +209,10 @@ class EDLDataFile:
         if dclass == 'json':
             # knowing the JSON schema in advance is very useful
             kwargs['json_schema'] = self._unit_attrs.get('json_schema')
+        elif dclass == 'video':
+            # videos of an interrupted recording may have a few more frames than timestamps
+            recovered = self._dataset is not None and self._dataset.state == 'recovered'
+            kwargs.setdefault('recovered', recovered)
 
         load_data = load_dataio_module(dclass)
         return load_data(self.part_paths(), aux_data_entries, **kwargs)
@@ -228,7 +236,7 @@ class EDLDataset(EDLUnit):
             Name of this dataset, or None
         """
         EDLUnit.__init__(self, name)
-        self._data = EDLDataFile(None, unit_attrs=self.attributes)
+        self._data = EDLDataFile(None, unit_attrs=self.attributes, dataset=self)
         self._aux_data: list[EDLDataFile] = []
 
     @property
@@ -251,6 +259,8 @@ class EDLDataset(EDLUnit):
     @data.setter
     def data(self, df: EDLDataFile) -> None:
         self._data = df
+        if df._dataset is None:
+            df._dataset = self
         if self._root_path and self._name and df.base_path is None:
             df.base_path = self.path
 
@@ -259,11 +269,17 @@ class EDLDataset(EDLUnit):
         return self._aux_data
 
     def add_aux_data(self, adf: EDLDataFile) -> None:
+        if adf._dataset is None:
+            adf._dataset = self
         self._aux_data.append(adf)
 
     def _parse_data_md(self, d: dict[str, T.Any]) -> EDLDataFile:
         df = EDLDataFile(
-            self.path, d.get('media_type'), d.get('file_type'), unit_attrs=self.attributes
+            self.path,
+            d.get('media_type'),
+            d.get('file_type'),
+            unit_attrs=self.attributes,
+            dataset=self,
         )
         df.summary = d.get('summary')
         for pi in d.get('parts', []):
@@ -289,7 +305,7 @@ class EDLDataset(EDLUnit):
             mf = {}
         EDLUnit.load(self, path, mf)
 
-        self._data = EDLDataFile(self.path, unit_attrs=self.attributes)
+        self._data = EDLDataFile(self.path, unit_attrs=self.attributes, dataset=self)
         self._aux_data = []
         if 'data' in mf:
             self._data = self._parse_data_md(mf['data'])

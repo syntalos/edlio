@@ -1,0 +1,20 @@
+collection_id = '01a24a10-5c3e-7b21-8f4d-2b6e1c0d7e42'
+format_version = '1'
+state = 'recovered'
+time_created = 2026-12-06T07:41:12+01:00
+type = 'dataset'
+
+[data]
+file_type = 'mkv'
+media_type = 'video/x-matroska'
+summary = 'Video recording from Generic Camera'
+
+    [[data.parts]]
+    fname = '1c0d7e42-camera.mkv'
+
+[[data_aux]]
+file_type = 'tsync'
+summary = 'Video timestamps'
+
+    [[data_aux.parts]]
+    fname = '1c0d7e42-camera_timestamps.tsync'
