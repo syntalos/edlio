@@ -25,6 +25,7 @@ DATA_LOADERS = {
     'csv': 'edlio.dataio.csvdata',
     'json': 'edlio.dataio.jsondata',
     'rhd': 'edlio.dataio.intan',
+    'spikeglx': 'edlio.dataio.spikeglx',
     'tsync': 'edlio.dataio.tsyncfile',
     'video': 'edlio.dataio.video',
     'zarr': 'edlio.dataio.zarr',

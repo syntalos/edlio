@@ -1,0 +1,8 @@
+run_name = '20261206_MTX-12_TestRun-1_4f3a70d7'
+remote_ctl_dataset = 'sglx-remote'
+
+[edl_doctor]
+version = '3.2.3'
+operation = 'moved'
+source_dir = '/srv/spikeglx'
+time = '2026-12-06T14:00:00+01:00'

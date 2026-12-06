@@ -1,0 +1,31 @@
+last_gate_index = 0
+last_trigger_index = 0
+probe_addresses = '(0,40,1,1)'
+record_start_master_time_us = 24768
+record_stop_master_time_us = 67464830
+remote_data_dir = 'C:/SGL_DATA'
+remote_file_prefix = '20261206_MTX-12_TestRun-1_4f3a70d7_g0_t0'
+remote_run_dir = 'C:/SGL_DATA/20261206_MTX-12_TestRun-1_4f3a70d7_g0'
+remote_run_name = '20261206_MTX-12_TestRun-1_4f3a70d7'
+run_control = 'full-control'
+run_stop_master_time_us = 67694252
+spikeglx_version = 'SpikeGLX v20260115 api v4.1.3'
+timestamp_method = 'polled-tcp'
+
+[reference_points.imec0]
+master_time_us = 72712
+sample_count = 20280
+
+[streams.imec0]
+acquired_channels = 769
+ip = 0
+js = 2
+probe_type = 0
+sample_rate = 30000.0
+saved_channels = 769
+serial = '19108320031'
+
+    [streams.imec0.channel_counts]
+    AP = 384
+    LF = 384
+    SY = 1

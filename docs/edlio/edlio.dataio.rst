@@ -20,6 +20,14 @@ edlio.dataio.intan module
    :undoc-members:
    :show-inheritance:
 
+edlio.dataio.spikeglx module
+----------------------------
+
+.. automodule:: edlio.dataio.spikeglx
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 edlio.dataio.tsyncfile module
 -----------------------------
 

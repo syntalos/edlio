@@ -213,6 +213,9 @@ class EDLDataFile:
             # videos of an interrupted recording may have a few more frames than timestamps
             recovered = self._dataset is not None and self._dataset.state == 'recovered'
             kwargs.setdefault('recovered', recovered)
+        elif dclass == 'spikeglx':
+            # needed to find the start time of the recording, which is stored in a sibling dataset
+            kwargs.setdefault('dataset', self._dataset)
 
         load_data = load_dataio_module(dclass)
         return load_data(self.part_paths(), aux_data_entries, **kwargs)

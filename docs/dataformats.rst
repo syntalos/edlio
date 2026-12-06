@@ -102,11 +102,33 @@ The tsync binary file format is `described in the Syntalos documentation <https:
 Electrophysiology
 =================
 
-Currently, the `Intan Technologies <http://intantech.com>`_  "Tranditional" RHD format version 1.3 is used exclusively for
-raw electrophysiology data.
+Intan RHD
+---------
+
+The `Intan Technologies <http://intantech.com>`_  "Tranditional" RHD format version 1.3 is used for
+raw electrophysiology data recorded directly by Syntalos.
 It is very fast and efficient to write during data acquisition, while also being a simple binary format that is easy to read
 in many programming languages and that is widely supported.
 
 Variants of the RHD format other than its traditional variant are unsupported.
 The RHD format in all its variants is described in detail in the
 `RHD Format Specification <http://intantech.com/files/Intan_RHD2000_data_file_formats.pdf>`_.
+
+SpikeGLX
+--------
+
+Data recorded by `SpikeGLX <https://billkarsh.github.io/SpikeGLX/>`_ (e.g. from Neuropixels probes) is stored
+in its original form: Each data part of a dataset with ``file_type = "spikeglx"`` is a complete SpikeGLX run directory
+(one per gate), with the ``.bin`` and ``.meta`` files and their original names left untouched.
+
+``edlio`` reads this data with `Neo <https://neuralensemble.org/neo/>`_ and returns one reader per run directory.
+All times returned by Neo are in SpikeGLX time. In addition, the reader knows the offset between SpikeGLX time and
+the Syntalos master clock, which is computed from the time at which the Syntalos "SpikeGLX Remote" module started
+the recording in SpikeGLX (the ``record_start_master_time_us`` attribute of its dataset, which is named in the
+``remote_ctl_dataset`` attribute of the SpikeGLX dataset).
+
+This is only a rough alignment of the *start* of the data. Clock drift is not corrected yet, and the
+sample counts that the Syntalos module polls from SpikeGLX over the network are not used at all, as they
+are not accurate enough for synchronization.
+For precise alignment, record a shared hardware signal in both systems (e.g. the SpikeGLX sync wave) and use
+that for alignment.

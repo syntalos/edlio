@@ -425,3 +425,98 @@ def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     assert len(readers) == 1
     assert not readers[0].has_adjusted_times
     assert readers[0].sync_times is None
+
+
+def test_load_spikeglx(samples_dir: Path) -> None:
+    import warnings
+
+    coll = edlio.load(samples_dir / 'spikeglx1')
+    dset = coll.group_by_name('spikeglx').dataset_by_name('sglx-data')
+    assert dset.data.file_type == 'spikeglx'
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', UserWarning)
+        readers = list(dset.read_data())
+    assert len(readers) == 1
+    reader = readers[0]
+    assert list(reader.header['signal_streams']['name']) == [
+        'imec0.ap',
+        'imec0.lf',
+        'imec0.ap-SYNC',
+        'imec0.lf-SYNC',
+    ]
+    assert reader.get_signal_size(0, 0, 0) == 120
+    assert reader.get_signal_size(0, 0, 1) == 10
+    chunk = reader.get_analogsignal_chunk(0, 0, 0, 2, stream_index=0)
+    assert chunk.shape == (2, 384)
+    assert chunk[1, 0] == 385 - 2048
+
+    # Neo itself still uses SpikeGLX time: firstSample / sample rate
+    assert reader.get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)
+    assert reader.get_signal_t_start(0, 0, 1) == pytest.approx(1584 / 2500)
+
+    # recording was enabled at 24768 µs master time, which is where the first sample is placed
+    assert reader.has_master_start_time
+    expected_offset = 24768 / 1e6 - 0.6336
+    assert set(reader.approx_master_time_offsets.keys()) == set(
+        reader.header['signal_streams']['name']
+    )
+    for stream in ('imec0.ap', 'imec0.lf', 'imec0.ap-SYNC', 2):
+        offset = reader.get_approx_master_time_offset(stream)
+        assert offset.to(ureg.sec).magnitude == pytest.approx(expected_offset)
+        t_start = reader.get_approx_master_t_start(stream)
+        assert t_start.to(ureg.sec).magnitude == pytest.approx(0.024768)
+
+    times = reader.get_approx_master_times('imec0.ap')
+    assert times.shape == (120,)
+    assert times[0].to(ureg.sec).magnitude == pytest.approx(0.024768)
+    assert (times[1] - times[0]).to(ureg.sec).magnitude == pytest.approx(1 / 30000)
+    times = reader.get_approx_master_times('imec0.lf', i_start=5, i_stop=100)
+    assert times.shape == (5,)
+    assert times[0].to(ureg.sec).magnitude == pytest.approx(0.024768 + 5 / 2500)
+
+    with pytest.raises(ValueError):
+        reader.get_approx_master_t_start('nidq')
+
+    # the dataset still finds its remote-control dataset when it is loaded on its own
+    dset = edlio.load(samples_dir / 'spikeglx1' / 'spikeglx' / 'sglx-data')
+    reader = next(dset.read_data())
+    assert reader.get_approx_master_t_start('imec0.ap').to(ureg.sec).magnitude == pytest.approx(
+        0.024768
+    )
+
+    # time alignment can be disabled
+    reader = next(dset.read_data(align_start=False))
+    assert not reader.has_master_start_time
+    assert reader.get_approx_master_t_start('imec0.ap') is None
+
+
+def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> None:
+    import shutil
+
+    shutil.copytree(samples_dir / 'spikeglx1', tmp_path / 'spikeglx1')
+    grp_dir = tmp_path / 'spikeglx1' / 'spikeglx'
+    attrs_fname = grp_dir / 'sglx-remote' / 'attributes.toml'
+    attrs = attrs_fname.read_text(encoding='utf-8')
+    assert 'record_start_master_time_us = 24768\n' in attrs
+    attrs = attrs.replace('record_start_master_time_us = 24768\n', '')
+    attrs_fname.write_text(attrs, encoding='utf-8')
+
+    # the sample-count reference points are still there, but must never be used
+    assert '[reference_points.imec0]' in attrs
+    grp = edlio.load(grp_dir)
+    dset = grp.dataset_by_name('sglx-data')
+    with pytest.warns(UserWarning, match='has no "record_start_master_time_us" attribute'):
+        reader = next(dset.read_data())
+    assert not reader.has_master_start_time
+    assert reader.get_approx_master_time_offset('imec0.ap') is None
+    assert reader.get_approx_master_t_start('imec0.ap') is None
+    assert reader.get_approx_master_times('imec0.lf') is None
+    assert reader.get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)
+
+    # without the remote-control dataset, we can not align anything either
+    shutil.rmtree(grp_dir / 'sglx-remote')
+    dset = edlio.load(grp_dir / 'sglx-data')
+    with pytest.warns(UserWarning, match='"sglx-remote" .* was not found'):
+        reader = next(dset.read_data())
+    assert not reader.has_master_start_time
