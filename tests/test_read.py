@@ -400,3 +400,28 @@ def test_load_video_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match='ran out at frame 0'):
         list(load_video_data([video_fname], [aux_data]))
+
+
+def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
+    from edlio.dataio.intan import load_data as load_intan_data
+    from edlio.dataio.tsyncfile import TSyncFileMode, TSyncTimeUnit
+
+    from .tsyncwriter import write_tsync
+
+    # a header-only tsync file, as left behind by a recording that crashed early
+    write_tsync(
+        tmp_path / 'empty.tsync',
+        [],
+        mode=TSyncFileMode.SYNCPOINTS,
+        units=(TSyncTimeUnit.MICROSECONDS, TSyncTimeUnit.MICROSECONDS),
+        labels=('intan-time', 'master-time'),
+    )
+    aux_data = EDLDataFile(tmp_path, file_type='tsync')
+    aux_data.parts.append(EDLDataPart('empty.tsync'))
+
+    rhd_fname = samples_dir / 'blink1' / 'intan-signals' / 'a870_data_210208_181726.rhd'
+    with pytest.warns(UserWarning, match='without timestamp correction'):
+        readers = list(load_intan_data([rhd_fname], [aux_data]))
+    assert len(readers) == 1
+    assert not readers[0].has_adjusted_times
+    assert readers[0].sync_times is None

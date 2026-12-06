@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import typing as T
 import logging as log
+import warnings
 from pathlib import Path
 
 import pint
@@ -234,8 +235,16 @@ def load_data(
                 '- this is unusual and not a well-tested scenario.'
             )
 
-        # the very first entry in the tsync file is the initial Intan to master-clock offset
-        start_offset = sync_map[0][0] - sync_map[0][1]
+        if sync_map.shape[0] == 0:
+            # this may happen if a recording was interrupted before any sync point was written
+            warnings.warn(
+                'Time-sync data for Intan recording is empty, loading data without '
+                'timestamp correction.',
+                stacklevel=2,
+            )
+        else:
+            # the very first entry in the tsync file is the initial Intan to master-clock offset
+            start_offset = sync_map[0][0] - sync_map[0][1]
 
     has_sync_info = sync_map.size > 0
     log.info(
@@ -252,6 +261,9 @@ def load_data(
             continue
         # data is lazily loaded from an mmap'ed file, so we can stash all readers here for now
         intan_readers.append(reader)
+    if not has_sync_info:
+        # all readers were already returned, there is nothing to synchronize
+        return
 
     # sanity checks and collect absolute data length of the whole recording
     recording_data_len = 0
