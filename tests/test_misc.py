@@ -229,3 +229,31 @@ def test_unit_state_recovered_warns_once(tmp_path: Path) -> None:
     _write_unit_tree(tmp_path / 'b', {'dset': 'recovered'})
     with pytest.warns(edlio.EDLRecoveredWarning, match='dset'):
         edlio.load(tmp_path / 'b' / 'rec')
+
+
+def test_data_parts_in_subdirectories(tmp_path: Path) -> None:
+    dset_dir = tmp_path / 'dset'
+    _write_manifest(
+        dset_dir,
+        format_version='1',
+        type='dataset',
+        time_created='2026-12-06 08:00:00',
+        data={'file_type': 'bin', 'parts': [{'fname': 'run_g0/run_g0_imec0'}, {'fname': 'b.bin'}]},
+    )
+    dset = edlio.load(dset_dir)
+    assert list(dset.data.part_paths()) == [
+        dset_dir / 'run_g0' / 'run_g0_imec0',
+        dset_dir / 'b.bin',
+    ]
+
+    # parts must not point outside of the dataset directory
+    for bad_fname in ('../other/x.bin', '/tmp/x.bin', 'a/../../x.bin', '.'):
+        _write_manifest(
+            dset_dir,
+            format_version='1',
+            type='dataset',
+            time_created='2026-12-06 08:00:00',
+            data={'file_type': 'bin', 'parts': [{'fname': bad_fname}]},
+        )
+        with pytest.raises(EDLError, match='not within the dataset directory'):
+            edlio.load(dset_dir)

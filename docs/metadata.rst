@@ -177,8 +177,10 @@ what the files are about. Values could be for example "Videos recorded from the 
 it into smaller bits to make the impact of data corruption while writing less severe and to permit data processing in smaller chunks.
 This is especially common with video files.
 In case data is not chunked, this array is still present, but contains only one entry. Each table entry must have a ``fname`` key with the filename
-of the respective chunk as string value. The filename must be a path relative to the dataset directory (which almost always means it is the file
-base name, without any path segment). An entry may have an optional start-at-zero ``index`` key with an integer value attached to it as well, to make
+of the respective chunk as string value. The filename must be a path relative to the dataset directory. Usually this is just the file
+base name, but it may also contain subdirectories (using ``/`` as separator), as long as it does not point outside of the dataset directory.
+A part may also name a directory instead of a file, if the data format stores its data as a directory tree (for example, a SpikeGLX run directory
+or a Zarr store). An entry may have an optional start-at-zero ``index`` key with an integer value attached to it as well, to make
 the ordering of the individual chunks explicit. In case the index is not explicitly defined, data will be read in list order. Explicit indexing is
 occasionally useful when whole chunks may be transparently taken out of the data analysis.
 

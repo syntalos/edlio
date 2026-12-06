@@ -283,7 +283,16 @@ class EDLDataset(EDLUnit):
         )
         df.summary = d.get('summary')
         for pi in d.get('parts', []):
-            df.parts.append(EDLDataPart(pi['fname'], pi.get('index', -1)))
+            # parts may be in subdirectories, but must stay within the dataset directory
+            fname = str(pi['fname'])
+            norm_fname = Path(os.path.normpath(fname))
+            if not norm_fname.parts or norm_fname.anchor or norm_fname.parts[0] == '..':
+                raise EDLError(
+                    'Data part "{}" of dataset "{}" is not within the dataset directory.'.format(
+                        fname, self.path
+                    )
+                )
+            df.parts.append(EDLDataPart(Path(fname), pi.get('index', -1)))
         if df.parts:
             df.parts.sort()
         return df
