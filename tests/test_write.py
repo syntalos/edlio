@@ -19,6 +19,9 @@
 
 from pathlib import Path
 
+import pytest
+import tomlkit as toml
+
 import edlio
 from edlio import EDLDataFile
 
@@ -97,3 +100,20 @@ def test_save_dataset_without_parts_omits_data(tmp_path: Path) -> None:
     dset = reloaded.dataset_by_name('empty')
     assert dset is not None
     assert dset.data.parts == []
+
+
+def test_state_roundtrip(tmp_path: Path) -> None:
+    coll = _build_collection(tmp_path)
+    coll.state = 'recovered'
+    coll.save()
+
+    mf = toml.loads((tmp_path / 'myrec' / 'manifest.toml').read_text(encoding='utf-8'))
+    assert mf['state'] == 'recovered'
+    # complete units do not write a state at all
+    mf = toml.loads((tmp_path / 'myrec' / 'videos' / 'manifest.toml').read_text(encoding='utf-8'))
+    assert 'state' not in mf
+
+    with pytest.warns(edlio.EDLRecoveredWarning):
+        reloaded = edlio.load(tmp_path / 'myrec')
+    assert reloaded.state == 'recovered'
+    assert reloaded.group_by_name('videos').state == 'complete'

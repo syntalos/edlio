@@ -171,3 +171,61 @@ def test_tsync_corruption_is_detected(tmp_path: Path, samples_dir: Path) -> None
 
     with pytest.raises(ValueError):
         TSyncFile(corrupt)
+
+
+def _write_unit_tree(root: Path, states: dict[str, str | None]) -> None:
+    """Write a collection 'rec' with a group 'grp' and a dataset 'grp/dset', with the given states."""
+    paths = {'rec': ('collection', root / 'rec'), 'grp': ('group', root / 'rec' / 'grp')}
+    paths['dset'] = ('dataset', root / 'rec' / 'grp' / 'dset')
+    for key, (utype, path) in paths.items():
+        fields = {'format_version': '1', 'type': utype, 'time_created': '2026-12-06 08:00:00'}
+        if states.get(key):
+            fields['state'] = states[key]
+        _write_manifest(path, **fields)
+
+
+def test_unit_state_defaults_to_complete(tmp_path: Path) -> None:
+    _write_unit_tree(tmp_path, {})
+    coll = edlio.load(tmp_path / 'rec')
+    dset = coll.group_by_name('grp').dataset_by_name('dset')
+    assert coll.state == 'complete'
+    assert dset.state == 'complete'
+    assert EDLDataset().state == 'complete'
+
+
+def test_unit_state_unknown_raises(tmp_path: Path) -> None:
+    _write_unit_tree(tmp_path, {'dset': 'banana'})
+    with pytest.raises(EDLError, match='unknown state'):
+        edlio.load(tmp_path / 'rec')
+
+    with pytest.raises(ValueError):
+        EDLDataset().state = 'banana'  # type: ignore[assignment]
+
+
+def test_unit_state_recording_raises(tmp_path: Path) -> None:
+    # a unit of an unfinished recording must not load, even if its parents claim to be complete
+    _write_unit_tree(tmp_path, {'dset': 'recording'})
+    with pytest.raises(EDLError, match='EDL Doctor'):
+        edlio.load(tmp_path / 'rec')
+    with pytest.raises(EDLError, match='interrupted'):
+        edlio.load(tmp_path / 'rec' / 'grp' / 'dset')
+
+
+def test_unit_state_recovered_warns_once(tmp_path: Path) -> None:
+    import warnings
+
+    _write_unit_tree(tmp_path, {'rec': 'recovered', 'grp': 'recovered', 'dset': 'recovered'})
+    with warnings.catch_warnings(record=True) as wlist:
+        warnings.simplefilter('always')
+        coll = edlio.load(tmp_path / 'rec')
+    recovered_warnings = [w for w in wlist if issubclass(w.category, edlio.EDLRecoveredWarning)]
+    assert len(recovered_warnings) == 1
+    assert 'interrupted recording' in str(recovered_warnings[0].message)
+
+    assert coll.state == 'recovered'
+    assert coll.group_by_name('grp').dataset_by_name('dset').state == 'recovered'
+
+    # a recovered unit below a complete one still warns
+    _write_unit_tree(tmp_path / 'b', {'dset': 'recovered'})
+    with pytest.warns(edlio.EDLRecoveredWarning, match='dset'):
+        edlio.load(tmp_path / 'b' / 'rec')

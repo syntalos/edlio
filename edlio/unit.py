@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import uuid
 import typing as T
+import warnings
 from pathlib import Path
 from datetime import datetime
 
@@ -31,6 +32,13 @@ from .utils import listify, sanitize_name
 
 # version of the EDL specification
 EDL_FORMAT_VERSION: str = '1'
+
+# completion state of an EDL unit:
+#  complete  - all data was written and the metadata was finalized (no state key in the manifest)
+#  recording - provisional metadata, written while data was still being recorded
+#  recovered - the recording was interrupted, and its metadata was completed afterwards
+EDLUnitState = T.Literal['complete', 'recording', 'recovered']
+EDL_UNIT_STATES: tuple[str, ...] = T.get_args(EDLUnitState)
 
 
 def make_collection_uuid() -> uuid.UUID:
@@ -53,6 +61,10 @@ class EDLError(Exception):
         super(EDLError, self).__init__(self.message)
 
 
+class EDLRecoveredWarning(UserWarning):
+    """Warning emitted when loading data that was recovered from an interrupted recording."""
+
+
 class EDLUnit:
     """
     Generic base class for all EDL unit types.
@@ -69,6 +81,7 @@ class EDLUnit:
         self._generator_id: str | None = None
         self._unit_type = self._type_as_unittype()
         self._time_created = datetime.now().replace(microsecond=0)
+        self._state: EDLUnitState = 'complete'
 
     @property
     def parent(self) -> EDLUnit | None:
@@ -97,6 +110,22 @@ class EDLUnit:
     @collection_id.setter
     def collection_id(self, v: uuid.UUID) -> None:
         self._collection_id = v
+
+    @property
+    def state(self) -> EDLUnitState:
+        """Completion state of this unit.
+
+        This is ``complete`` for regular data, ``recording`` for provisional metadata
+        of a recording that never finished, and ``recovered`` if the recording was
+        interrupted and its metadata was completed afterwards (e.g. by Syntalos' EDL Doctor).
+        """
+        return self._state
+
+    @state.setter
+    def state(self, v: EDLUnitState) -> None:
+        if v not in EDL_UNIT_STATES:
+            raise ValueError('Invalid EDL unit state: {}'.format(v))
+        self._state = v
 
     @property
     def path(self) -> Path:
@@ -191,6 +220,36 @@ class EDLUnit:
             )
             raise EDLError(msg)
 
+        # a missing state key means the unit is complete
+        state = str(mf.get('state', '')) or 'complete'
+        if state not in EDL_UNIT_STATES:
+            unit_path = self.path
+            self._root_path = None
+            self._name = None
+            raise EDLError('EDL unit "{}" has unknown state "{}".'.format(unit_path, state))
+        if state == 'recording':
+            unit_path = self.path
+            self._root_path = None
+            self._name = None
+            raise EDLError(
+                (
+                    'Can not load EDL unit "{}": The recording was interrupted and never finished '
+                    '(maybe something crashed or lost power?). You may be able to repai it with '
+                    'EDL Doctor (part of Syntalos) before loading it.'
+                ).format(unit_path)
+            )
+        self._state = T.cast(EDLUnitState, state)
+        if self._state == 'recovered' and not self._has_recovered_ancestor():
+            # warn only once for a whole tree of recovered units
+            warnings.warn(
+                (
+                    'EDL unit "{}" was recovered from an interrupted recording. '
+                    'Its data may end earlier than expected.'
+                ).format(self.path),
+                EDLRecoveredWarning,
+                stacklevel=2,
+            )
+
         if (self.path / 'attributes.toml').is_file():
             with open(self.path / 'attributes.toml', 'r', encoding='utf-8') as f:
                 self._attrs = toml.load(f)
@@ -204,6 +263,14 @@ class EDLUnit:
             self._generator_id = str(mf['generator'])
         if 'authors' in mf:
             self._authors = listify(mf['authors'])
+
+    def _has_recovered_ancestor(self) -> bool:
+        parent = self._parent
+        while parent is not None:
+            if parent.state == 'recovered':
+                return True
+            parent = parent.parent
+        return False
 
     def _type_as_unittype(self) -> str:
         from .group import EDLGroup
@@ -231,6 +298,9 @@ class EDLUnit:
             doc['collection_id'] = str(self.collection_id)
 
         doc['time_created'] = self._time_created
+
+        if self._state != 'complete':
+            doc['state'] = self._state
 
         if self._generator_id:
             doc['generator'] = self._generator_id

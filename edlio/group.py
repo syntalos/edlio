@@ -184,5 +184,7 @@ class EDLGroup(EDLUnit):
                 raise EDLError(
                     'EDL unit type "{}" is unknown, data can not be loaded.'.format(unit_type)
                 )
+            # set the parent early, so the child can check our state while loading
+            unit._parent = self
             unit.load(unit_path, mf)
             self.add_child(unit)

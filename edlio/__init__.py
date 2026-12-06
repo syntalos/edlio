@@ -32,7 +32,7 @@ from pathlib import Path
 import pint
 import tomlkit as toml
 
-from .unit import EDLError
+from .unit import EDLError, EDLRecoveredWarning
 from .group import EDLGroup
 from .dataset import EDLDataset, EDLDataFile, EDLDataPart
 from .collection import EDLCollection
@@ -41,6 +41,7 @@ __all__ = [
     'ureg',
     'Q_',
     'EDLError',
+    'EDLRecoveredWarning',
     'EDLGroup',
     'EDLCollection',
     'EDLDataset',

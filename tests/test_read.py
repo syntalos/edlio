@@ -343,3 +343,11 @@ def test_load_zarr(samples_dir: Path) -> None:
     assert timestamps.shape == (86,)
     assert timestamps.dtype == np.uint64
     assert timestamps.attrs['time_unit'] == 'microseconds'
+
+
+def test_load_interrupted_recording(samples_dir: Path) -> None:
+    # a recording that never finished needs to be completed with EDL Doctor first
+    with pytest.raises(edlio.EDLError, match='EDL Doctor'):
+        edlio.load(samples_dir / 'interrupted1')
+    with pytest.raises(edlio.EDLError, match='never finished'):
+        edlio.load(samples_dir / 'interrupted1' / 'videos' / 'raw-video')

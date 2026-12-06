@@ -77,6 +77,23 @@ date-time type support is used.
 
 *[optional, string]* Name and version of the tool that generated this metadata/data/EDL unit.
 
+``state``
+---------
+
+*[optional, string]* Completion state of the unit. If this key is missing, the unit is complete.
+Otherwise it has one of these values:
+
+``recording``
+    The metadata is a provisional snapshot that was written while data was still being recorded.
+    If a unit still has this state after the recording ended, the run never finished (e.g. in a
+    power-loss scenario). Tools must refuse to read such units. Syntalos' *EDL Doctor* tool may
+    be able to recover most of such data.
+
+``recovered``
+    The recording was interrupted, and its metadata was completed afterwards (e.g. by *EDL Doctor*).
+    The data can be read normally, but it may end earlier than intended, and the last moments
+    before the interruption may be missing or incomplete.
+
 Collections
 ===========
 
