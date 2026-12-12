@@ -24,7 +24,7 @@ Module to work with data in an Experiment Directory Layout (EDL) structure
 from __future__ import annotations
 
 __appname__ = 'edlio'
-__version__ = '0.3.5'
+__version__ = '0.3.6'
 
 import os
 from pathlib import Path
