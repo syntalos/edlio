@@ -210,6 +210,12 @@ def test_unit_state_recording_raises(tmp_path: Path) -> None:
     with pytest.raises(EDLError, match='interrupted'):
         edlio.load(tmp_path / 'rec' / 'grp' / 'dset')
 
+    # we could never load such a unit again, so we must not be able to create one
+    dset = EDLDataset('dset')
+    with pytest.raises(ValueError, match='recording'):
+        dset.state = 'recording'
+    assert dset.state == 'complete'
+
 
 def test_unit_state_recovered_warns_once(tmp_path: Path) -> None:
     import warnings

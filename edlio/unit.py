@@ -118,6 +118,8 @@ class EDLUnit:
         This is ``complete`` for regular data, ``recording`` for provisional metadata
         of a recording that never finished, and ``recovered`` if the recording was
         interrupted and its metadata was completed afterwards (e.g. by Syntalos' EDL Doctor).
+
+        Units in ``recording`` state can not be loaded, so this state can not be set either.
         """
         return self._state
 
@@ -125,6 +127,13 @@ class EDLUnit:
     def state(self, v: EDLUnitState) -> None:
         if v not in EDL_UNIT_STATES:
             raise ValueError('Invalid EDL unit state: {}'.format(v))
+        if v == 'recording':
+            # we never load units in this state, so we would not be able to open
+            # the unit again after saving it
+            raise ValueError(
+                'Can not set EDL unit state to "recording": This state is only used by the '
+                'recording software for provisional metadata.'
+            )
         self._state = v
 
     @property
