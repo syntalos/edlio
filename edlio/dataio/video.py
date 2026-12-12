@@ -56,6 +56,22 @@ class Frame:
         self.index = index
 
 
+def _read_tsync_times(tsf: T.Any) -> Generator[tuple[int, PlainQuantity[int]], None, None]:
+    """Read frame indices and their times from a single tsync file."""
+    if tsf.sync_mode != TSyncFileMode.CONTINUOUS:
+        raise ValueError('Can not synchronize video timestamps using a non-continuous tsync file.')
+    if tsf.time_units[0] != ureg.dimensionless:
+        raise ValueError('Unit of first time in tsync mapping has to be \'index\' for video files.')
+    if tsf.time_units[1] not in (ureg.msec, ureg.usec):
+        raise ValueError(
+            'We currently expect video timestamps to be in microseconds or milliseconds (unit was {}).'.format(
+                tsf.time_units[1]
+            )
+        )
+    for index, timestamp in tsf.times:
+        yield int(index), (int(timestamp) * tsf.time_units[1]).to(ureg.usec)
+
+
 def _read_video_aux_data(
     aux_data: EDLDataFile,
 ) -> Generator[tuple[int, PlainQuantity[int]], None, None]:
@@ -69,23 +85,7 @@ def _read_video_aux_data(
 
     if aux_data.file_type == 'tsync':
         for tsf in aux_data.read():
-            if tsf.sync_mode != TSyncFileMode.CONTINUOUS:
-                raise ValueError(
-                    'Can not synchronize video timestamps using a non-continuous tsync file.'
-                )
-            if tsf.time_units[0] != ureg.dimensionless:
-                raise ValueError(
-                    'Unit of first time in tsync mapping has to be \'index\' for video files.'
-                )
-            if tsf.time_units[1] not in (ureg.msec, ureg.usec):
-                raise ValueError(
-                    'We currently expect video timestamps to be in microseconds or milliseconds (unit was {}).'.format(
-                        tsf.time_units[1]
-                    )
-                )
-            for index, timestamp in tsf.times:
-                yield int(index), (int(timestamp) * tsf.time_units[1]).to(ureg.usec)
-
+            yield from _read_tsync_times(tsf)
         return
 
     raise ValueError(
@@ -93,6 +93,14 @@ def _read_video_aux_data(
             aux_data.file_type, aux_data.media_type
         )
     )
+
+
+def _read_video_aux_data_parts(
+    aux_data: EDLDataFile,
+) -> Generator[Generator[tuple[int, PlainQuantity[int]], None, None], None, None]:
+    """Read the timestamps of each tsync file on its own."""
+    for tsf in aux_data.read():
+        yield _read_tsync_times(tsf)
 
 
 def _warn_about_spare_timestamps(
@@ -155,12 +163,29 @@ def load_data(
         if aux_data is not None:
             break
 
+    video_fnames = list(part_paths)
+
+    # Syntalos writes one tsync file for each video file, with frame numbers starting
+    # again at zero. If we have that, each video is matched with its own timestamps, so
+    # a file that has too many or too few of them does not shift the times of all the
+    # files after it. Otherwise all timestamps are read as one long list.
     sync_map_gen = None
+    sync_parts_gen = None
     if aux_data:
-        sync_map_gen = _read_video_aux_data(aux_data)
+        if (
+            aux_data.file_type == 'tsync'
+            and len(video_fnames) > 1
+            and len(aux_data.parts) == len(video_fnames)
+        ):
+            sync_parts_gen = _read_video_aux_data_parts(aux_data)
+        else:
+            sync_map_gen = _read_video_aux_data(aux_data)
 
     frame_index = 0
-    for fname in part_paths:
+    for fname in video_fnames:
+        if sync_parts_gen is not None:
+            sync_map_gen = next(sync_parts_gen)
+        part_frame_index = 0
         vc = cv.VideoCapture(str(fname))
         while True:
             ret, mat = vc.read()
@@ -174,19 +199,23 @@ def load_data(
                 except StopIteration:
                     vc.release()
                     if recovered:
-                        if frame_index == 0:
+                        known_count = part_frame_index if sync_parts_gen else frame_index
+                        if known_count == 0:
                             msg = 'Video "{}" has no timestamps at all.'.format(fname)
                         else:
                             msg = (
                                 'Video "{}" has more frames than timestamps, only the first {} '
-                                'frame(s) of this dataset have one.'
-                            ).format(fname, frame_index)
+                                'frame(s) of this {} have one.'
+                            ).format(fname, known_count, 'file' if sync_parts_gen else 'dataset')
                         warnings.warn(
                             msg + ' The recording was interrupted, so we stop reading at the '
                             'last frame with a timestamp.',
                             EDLRecoveredWarning,
                             stacklevel=2,
                         )
+                        if sync_parts_gen is not None:
+                            # the next file has its own timestamps
+                            break
                         return
                     # The auxiliary timestamp data ran out before the video did,
                     # so the sync information does not cover all frames. We raise
@@ -202,7 +231,10 @@ def load_data(
                 frame = Frame(mat, time=time, index=index)
             yield frame
             frame_index += 1
+            part_frame_index += 1
         vc.release()
+        if sync_parts_gen is not None and sync_map_gen is not None:
+            _warn_about_spare_timestamps(sync_map_gen, recovered)
 
-    if sync_map_gen is not None:
+    if sync_parts_gen is None and sync_map_gen is not None:
         _warn_about_spare_timestamps(sync_map_gen, recovered)

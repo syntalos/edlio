@@ -431,6 +431,58 @@ def test_load_video_with_spare_timestamps(samples_dir: Path, tmp_path: Path) -> 
         assert len(list(load_video_data([video_fname], [aux_data]))) == 24
 
 
+def test_load_multipart_video(samples_dir: Path, tmp_path: Path) -> None:
+    import warnings
+
+    from .tsyncwriter import write_tsync
+
+    # two video files of 24 frames each
+    video_fname = samples_dir / 'recovered1' / 'videos' / 'camera' / '1c0d7e42-camera.mkv'
+    video_fnames = [video_fname, video_fname]
+
+    def make_aux_data(*counts: int) -> EDLDataFile:
+        aux_data = EDLDataFile(tmp_path, file_type='tsync')
+        for i, count in enumerate(counts):
+            fname = 'ts{}-{}.tsync'.format(len(counts), i)
+            # frame numbers start again in every file, the times continue
+            write_tsync(tmp_path / fname, [(n, (i * 100 + n) * 40000) for n in range(count)])
+            aux_data.parts.append(EDLDataPart(fname, i))
+        return aux_data
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        frames = list(load_video_data(video_fnames, [make_aux_data(24, 24)]))
+    assert len(frames) == 48
+    assert [frames[i].index for i in (0, 23, 24, 47)] == [0, 23, 0, 23]
+    assert frames[24].time == 100 * 40000 * ureg.usec
+
+    # spare timestamps of the first file must not be used for frames of the second one
+    with pytest.warns(UserWarning, match='ended 6 frame'):
+        frames = list(load_video_data(video_fnames, [make_aux_data(30, 24)]))
+    assert len(frames) == 48
+    assert frames[23].time == 23 * 40000 * ureg.usec
+    assert frames[24].index == 0
+    assert frames[24].time == 100 * 40000 * ureg.usec
+
+    # missing timestamps in the first file do not shift the second one either
+    with pytest.warns(edlio.EDLRecoveredWarning, match='only the first 23 frame.s. of this file'):
+        frames = list(load_video_data(video_fnames, [make_aux_data(23, 24)], recovered=True))
+    assert len(frames) == 47
+    assert frames[23].index == 0
+    assert frames[23].time == 100 * 40000 * ureg.usec
+    assert frames[-1].index == 23
+    with pytest.raises(ValueError, match='ran out at frame 23'):
+        list(load_video_data(video_fnames, [make_aux_data(23, 24)]))
+
+    # a single file with all timestamps is still read as one long list
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        frames = list(load_video_data(video_fnames, [make_aux_data(48)]))
+    assert len(frames) == 48
+    assert frames[24].index == 24
+    assert frames[24].time == 24 * 40000 * ureg.usec
+
+
 def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     from edlio.dataio.intan import load_data as load_intan_data
     from edlio.dataio.tsyncfile import TSyncFileMode, TSyncTimeUnit
