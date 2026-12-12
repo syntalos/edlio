@@ -587,7 +587,7 @@ def test_load_intan_with_split_tsync(samples_dir: Path, tmp_path: Path) -> None:
     assert times[100000].to(ureg.ms).magnitude == pytest.approx(5001.0)
 
 
-def test_load_spikeglx(samples_dir: Path) -> None:
+def test_load_spikeglx(samples_dir: Path, tmp_path: Path) -> None:
     import warnings
 
     coll = edlio.load(samples_dir / 'spikeglx1')
@@ -656,6 +656,20 @@ def test_load_spikeglx(samples_dir: Path) -> None:
     assert not reader.has_master_start_time
     assert reader.get_approx_master_t_start('imec0.ap') is None
 
+    # a link to the dataset has no siblings, they are next to the real directory
+    link_dir = tmp_path / 'links'
+    link_dir.mkdir()
+    try:
+        (link_dir / 'sglx-data').symlink_to(dset.path, target_is_directory=True)
+        (link_dir / 'other-name').symlink_to(dset.path, target_is_directory=True)
+    except OSError:
+        pytest.skip('Can not create symbolic links here')
+    for name in ('sglx-data', 'other-name'):
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', UserWarning)
+            reader = next(edlio.load(link_dir / name).read_data())
+        assert reader.has_master_start_time
+
 
 def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> None:
     import shutil
@@ -682,7 +696,7 @@ def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> 
     assert reader.get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)
 
     # a start time that can not be one is ignored as well
-    for bad_value in ('nan', 'inf', '-5', 'true', '"24768"'):
+    for bad_value in ('nan', 'inf', '-5', '1' + '0' * 400, 'true', '"24768"'):
         attrs_fname.write_text(
             'record_start_master_time_us = {}\n'.format(bad_value) + attrs, encoding='utf-8'
         )

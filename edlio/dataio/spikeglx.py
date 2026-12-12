@@ -229,6 +229,9 @@ def _find_remote_ctl_dataset(dataset: EDLDataset | None) -> EDLDataset | None:
     if ctl_dset is None and dataset.root_path is not None:
         # the dataset may have been loaded on its own, without its group
         ctl_path = dataset.root_path / ctl_name
+        if not (ctl_path / 'manifest.toml').is_file():
+            # we may have been loaded via a symbolic link, its siblings are next to the real directory
+            ctl_path = dataset.path.resolve().parent / ctl_name
         if (ctl_path / 'manifest.toml').is_file():
             ctl_dset = EDLDataset()
             try:
@@ -262,23 +265,28 @@ def _record_start_time(dataset: EDLDataset | None) -> float | None:
     # NOTE: We must not use the sample-count reference points or the time-sync files of this
     # dataset for anything, the polled sample counts are not accurate enough.
     start_us = ctl_dset.attributes.get('record_start_master_time_us')
-    if isinstance(start_us, (int, float)) and not isinstance(start_us, bool):
-        if not math.isfinite(start_us) or start_us < 0:
-            # the master clock starts at zero, so this can not be a time on it
-            warn_user(
-                'Remote-control dataset "{}" has an invalid "record_start_master_time_us" '
-                'attribute ({}), times of the SpikeGLX data are not aligned to the master '
-                'clock.'.format(ctl_dset.name, start_us),
-            )
-            return None
-    else:
+    if isinstance(start_us, bool) or not isinstance(start_us, (int, float)):
         # the module did not start the recording itself (e.g. it was only monitoring SpikeGLX)
         warn_user(
             'Remote-control dataset "{}" has no "record_start_master_time_us" attribute, times of '
             'the SpikeGLX data are not aligned to the master clock.'.format(ctl_dset.name),
         )
         return None
-    return float(start_us) / 1e6
+
+    try:
+        start_sec = float(start_us) / 1e6
+    except OverflowError:
+        # integers in TOML can be larger than any float
+        start_sec = math.inf
+    if not math.isfinite(start_sec) or start_sec < 0:
+        # the master clock starts at zero, so this can not be a time on it
+        warn_user(
+            'Remote-control dataset "{}" has an invalid "record_start_master_time_us" '
+            'attribute, times of the SpikeGLX data are not aligned to the master '
+            'clock.'.format(ctl_dset.name),
+        )
+        return None
+    return start_sec
 
 
 def _approx_master_time_offsets(reader: SpikeGLXIO, record_start: float) -> dict[str, float]:
