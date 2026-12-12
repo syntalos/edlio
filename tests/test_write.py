@@ -267,3 +267,15 @@ def test_resave_keeps_file_and_media_type(samples_dir: Path, tmp_path: Path) -> 
     dset = edlio.load(tmp_path / 'jsoncsv1').dataset_by_name('numbers-json')
     assert dset.data.file_type == 'json.zst'
     assert len(next(dset.read_data())) > 0
+
+
+def test_save_part_with_str_fname(tmp_path: Path) -> None:
+    coll = edlio.EDLCollection('rec')
+    coll.root_path = tmp_path
+    dset = coll.dataset_by_name('numbers', create=True)
+    dset.data.new_part('values.csv')
+    dset.data.parts[0].fname = 'other.csv'  # type: ignore[assignment]
+    coll.save()
+
+    reloaded = edlio.load(tmp_path / 'rec').dataset_by_name('numbers')
+    assert list(reloaded.data.part_paths()) == [dset.path / 'other.csv']

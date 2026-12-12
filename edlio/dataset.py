@@ -376,7 +376,7 @@ class EDLDataset(EDLUnit):
                     )
                 )
             # subdirectories are always separated by a slash, no matter where we run
-            pd: dict[str, T.Any] = {'fname': part.fname.as_posix()}
+            pd: dict[str, T.Any] = {'fname': Path(part.fname).as_posix()}
             if part.index >= 0:
                 pd['index'] = part.index
             d['parts'].append(pd)
