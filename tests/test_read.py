@@ -644,6 +644,20 @@ def test_load_intan_with_split_tsync(samples_dir: Path, tmp_path: Path) -> None:
     assert times[100000].to(ureg.ms).magnitude == pytest.approx(5001.0)
 
 
+def test_intan_sync_point_after_data_end() -> None:
+    from edlio.dataio.intan import _make_synced_tsvec
+
+    # 100 samples at 1 kHz, but the last sync point is at sample 200, e.g. because
+    # the end of the data is missing
+    sync_map = np.array([[0, 0], [50000, 50000], [200000, 200000]]) * ureg.usec
+    sync_idx = np.array([0, 50, 200], dtype=np.int64)
+    tvec = _make_synced_tsvec(100, 1000 * ureg.hertz, sync_idx, sync_map)
+
+    # the samples that we have keep their times, they are not squeezed in between the sync points
+    assert tvec.shape == (100,)
+    assert tvec.to(ureg.msec).magnitude == pytest.approx(np.arange(100))
+
+
 def test_load_spikeglx(samples_dir: Path, tmp_path: Path) -> None:
     import warnings
 

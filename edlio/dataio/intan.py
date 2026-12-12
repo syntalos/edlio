@@ -173,9 +173,10 @@ def _make_synced_tsvec(
                 'This means data may be missing or the time-sync files does not belong '
                 'to this dataset'.format(d_end, data_len)
             )
-            # try to do something semi-sensible, then abort as there is nothing we can do anymore
-            d_end = data_len
-            tv_adj[d_start:d_end] = np.linspace(m_start, m_end, d_end - d_start)
+            # keep the times of the samples we have where they are, and abort as there is
+            # nothing we can do anymore
+            slope = (m_end - m_start) / (d_end - d_start - 1)
+            tv_adj[d_start:data_len] = m_start + np.arange(data_len - d_start) * slope
             break
 
         # linear interpolation between the beginning time point and the end time point
