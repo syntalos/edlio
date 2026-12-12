@@ -173,6 +173,28 @@ def test_tsync_corruption_is_detected(tmp_path: Path, samples_dir: Path) -> None
         TSyncFile(corrupt)
 
 
+def test_tsync_truncation_is_detected(tmp_path: Path, samples_dir: Path) -> None:
+    from edlio.dataio.tsyncfile import TSyncFile, LegacyTSyncFile
+
+    aux = EDLDataFile(tmp_path, file_type='tsync')
+    aux.parts.append(EDLDataPart('short.tsync'))
+    for sample in ('syntalos-3.x-valid.tsync', 'syntalos-2.x-valid.tsync'):
+        raw = (samples_dir / 'tsync' / sample).read_bytes()
+        reader = (
+            LegacyTSyncFile
+            if LegacyTSyncFile.is_legacy(samples_dir / 'tsync' / sample)
+            else TSyncFile
+        )
+
+        # an empty file, and files cut off in the magic number, the header and its terminator
+        for length in (0, 4, 8, 11, 30, 60):
+            (tmp_path / 'short.tsync').write_bytes(raw[:length])
+            with pytest.raises(ValueError, match='truncated|too long|damaged'):
+                reader(tmp_path / 'short.tsync')
+            with pytest.raises(ValueError):
+                list(aux.read())
+
+
 def _write_unit_tree(root: Path, states: dict[str, str | None]) -> None:
     """Write a collection 'rec' with a group 'grp' and a dataset 'grp/dset', with the given states."""
     paths = {'rec': ('collection', root / 'rec'), 'grp': ('group', root / 'rec' / 'grp')}

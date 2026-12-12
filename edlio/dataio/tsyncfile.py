@@ -125,8 +125,10 @@ class TSyncFile:
             tsync_time_unit_to_punit(TSyncTimeUnit.MICROSECONDS),
             tsync_time_unit_to_punit(TSyncTimeUnit.MICROSECONDS),
         )
-        self._times = np.empty((0, 2))
+        self._times = np.empty((0, 2), dtype=np.int64)
         self._legacy_mode = False
+        self._xxh: T.Any = None
+        self._block_crc = 0
         if fname:
             self.open(fname)
 
@@ -232,7 +234,16 @@ class TSyncFile:
 
     def open(self, fname: os.PathLike[str]) -> None:
         """Open a tsync file."""
+        try:
+            self._read_file(fname)
+        except struct.error as e:
+            # we tried to read past the end of the file
+            raise ValueError(
+                'File "{}" is truncated: It is either no tsync file, or was not '
+                'written completely.'.format(fname)
+            ) from e
 
+    def _read_file(self, fname: os.PathLike[str]) -> None:
         self._legacy_mode = False
         with open(fname, 'rb') as f:
             (magic_number,) = struct.unpack('<Q', f.read(8))
@@ -306,7 +317,7 @@ class TSyncFile:
             tfmt1, tlen1 = tsync_dtype_to_pack_fmt_len(time1DType)
             tfmt2, tlen2 = tsync_dtype_to_pack_fmt_len(time2DType)
 
-            self._times = np.empty((0, 2))
+            self._times = np.empty((0, 2), dtype=np.int64)
             bytes_per_entry = tlen1 + tlen2
             bytes_per_block = bytes_per_entry * self._block_size + term_bytecount
 
@@ -388,7 +399,10 @@ class LegacyTSyncFile:
             tsync_time_unit_to_punit(TSyncTimeUnit.MICROSECONDS),
             tsync_time_unit_to_punit(TSyncTimeUnit.MICROSECONDS),
         )
-        self._times = np.empty((0, 2))
+        self._times = np.empty((0, 2), dtype=np.int64)
+        self._xxh: T.Any = None
+        self._xxh_nolen: T.Any = None
+        self._block_crc = 0
         if fname:
             self.open(fname)
 
@@ -474,7 +488,11 @@ class LegacyTSyncFile:
     @staticmethod
     def is_legacy(fname: os.PathLike[str]) -> bool:
         with open(fname, 'rb') as f:
-            (magic_number,) = struct.unpack('<Q', f.read(8))
+            magic_raw = f.read(8)
+            if len(magic_raw) < 8:
+                # too short to be any tsync file, the regular reader will complain
+                return False
+            (magic_number,) = struct.unpack('<Q', magic_raw)
             return bool(magic_number == int('F223434E5953548A', 16))
 
     def _read_xxh_unpack(self, format: str, buffer: bytes) -> int:
@@ -509,7 +527,16 @@ class LegacyTSyncFile:
 
     def open(self, fname: os.PathLike[str]) -> None:
         """Open a tsync file."""
+        try:
+            self._read_file(fname)
+        except struct.error as e:
+            # we tried to read past the end of the file
+            raise ValueError(
+                'File "{}" is truncated: It is either no tsync file, or was not '
+                'written completely.'.format(fname)
+            ) from e
 
+    def _read_file(self, fname: os.PathLike[str]) -> None:
         with open(fname, 'rb') as f:
             (magic_number,) = struct.unpack('<Q', f.read(8))
             if magic_number != int('F223434E5953548A', 16):
@@ -521,7 +548,7 @@ class LegacyTSyncFile:
             # (the 2.x variant). Both share the same magic and format version,
             # so we can only tell them apart by which checksum matches below.
             self._xxh = xxh3_64()
-            self._xxh_nolen: T.Any = xxh3_64()
+            self._xxh_nolen = xxh3_64()
             major_version = self._read_xxh_unpack('<H', f.read(2))
             minor_version = self._read_xxh_unpack('<H', f.read(2))
             self._format_version = '{}.{}'.format(major_version, minor_version)
@@ -617,7 +644,7 @@ class LegacyTSyncFile:
             tfmt1, tlen1 = tsync_dtype_to_pack_fmt_len(time1DType)
             tfmt2, tlen2 = tsync_dtype_to_pack_fmt_len(time2DType)
 
-            self._times = np.empty((0, 2))
+            self._times = np.empty((0, 2), dtype=np.int64)
             bytes_per_entry = tlen1 + tlen2
             bytes_per_block = bytes_per_entry * self._block_size + term_bytecount
 
