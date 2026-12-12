@@ -403,6 +403,34 @@ def test_load_video_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
         list(load_video_data([video_fname], [aux_data]))
 
 
+def test_load_video_with_spare_timestamps(samples_dir: Path, tmp_path: Path) -> None:
+    import warnings
+
+    from .tsyncwriter import write_tsync
+
+    # the video has 24 frames, but there are timestamps for 30
+    video_fname = samples_dir / 'recovered1' / 'videos' / 'camera' / '1c0d7e42-camera.mkv'
+    write_tsync(tmp_path / 'long.tsync', [(i, 1000 + i * 40000) for i in range(30)])
+    aux_data = EDLDataFile(tmp_path, file_type='tsync')
+    aux_data.parts.append(EDLDataPart('long.tsync'))
+
+    with pytest.warns(UserWarning, match='ended 6 frame') as wlist:
+        frames = list(load_video_data([video_fname], [aux_data]))
+    assert len(frames) == 24
+    assert frames[-1].index == 23
+    assert not any(issubclass(w.category, edlio.EDLRecoveredWarning) for w in wlist)
+
+    with pytest.warns(edlio.EDLRecoveredWarning, match='ended 6 frame'):
+        frames = list(load_video_data([video_fname], [aux_data], recovered=True))
+    assert len(frames) == 24
+
+    # nothing to complain about if both have the same length
+    write_tsync(tmp_path / 'long.tsync', [(i, 1000 + i * 40000) for i in range(24)])
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert len(list(load_video_data([video_fname], [aux_data]))) == 24
+
+
 def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     from edlio.dataio.intan import load_data as load_intan_data
     from edlio.dataio.tsyncfile import TSyncFileMode, TSyncTimeUnit

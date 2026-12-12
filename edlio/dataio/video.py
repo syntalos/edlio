@@ -95,6 +95,31 @@ def _read_video_aux_data(
     )
 
 
+def _warn_about_spare_timestamps(
+    sync_map_gen: T.Iterator[tuple[int, PlainQuantity[int]]], recovered: bool
+) -> None:
+    """Warn if there are timestamps left after the last frame of a video was read."""
+    spare_count = sum(1 for _ in sync_map_gen)
+    if spare_count == 0:
+        return
+    msg = (
+        'Video data ended {} frame(s) before its timestamps did: Frames are missing at the '
+        'end of the video.'
+    ).format(spare_count)
+    if recovered:
+        # the video file is not flushed as often as the timestamps are
+        warnings.warn(
+            msg + ' The recording was interrupted, so they were likely never written.',
+            EDLRecoveredWarning,
+            stacklevel=3,
+        )
+    else:
+        warnings.warn(
+            msg + ' The video may be damaged, or the sync data does not belong to it.',
+            stacklevel=3,
+        )
+
+
 def load_data(
     part_paths: T.Iterable[Path],
     aux_data_entries: T.Sequence[EDLDataFile],
@@ -177,3 +202,7 @@ def load_data(
                 frame = Frame(mat, time=time, index=index)
             yield frame
             frame_index += 1
+        vc.release()
+
+    if sync_map_gen is not None:
+        _warn_about_spare_timestamps(sync_map_gen, recovered)
