@@ -183,11 +183,10 @@ def _make_synced_tsvec(
         # from the beginning sample index up to the end sample index
         tv_adj[d_start:d_end] = np.linspace(m_start, m_end, d_end - d_start)
 
-        # last timepoint: just use the same slope and extrapolate to the end
+        # last timepoint: continue with the step of the last segment up to the end
         if i == (sync_len - 2):
-            slope_part = (m_end - m_start) / (d_end - d_start)
-            values_part = (np.arange(d_end, data_len) - d_end) * slope_part
-            tv_adj[d_end : data_len + 1] = values_part + tv_adj[d_end - 1]
+            slope = (m_end - m_start) / (d_end - d_start - 1)
+            tv_adj[d_end:data_len] = m_end + np.arange(1, data_len - d_end + 1) * slope
             break
 
     return tv_adj

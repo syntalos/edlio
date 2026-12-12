@@ -658,6 +658,18 @@ def test_intan_sync_point_after_data_end() -> None:
     assert tvec.to(ureg.msec).magnitude == pytest.approx(np.arange(100))
 
 
+def test_intan_extrapolates_after_last_sync_point() -> None:
+    from edlio.dataio.intan import _make_synced_tsvec
+
+    # 100 samples at 1 kHz, the last sync point is at sample 80
+    sync_map = np.array([[0, 0], [50000, 50000], [80000, 80000]]) * ureg.usec
+    sync_idx = np.array([0, 50, 80], dtype=np.int64)
+    tvec = _make_synced_tsvec(100, 1000 * ureg.hertz, sync_idx, sync_map)
+
+    # samples after the last sync point continue with the same step
+    assert tvec.to(ureg.msec).magnitude == pytest.approx(np.arange(100))
+
+
 def test_load_spikeglx(samples_dir: Path, tmp_path: Path) -> None:
     import warnings
 
