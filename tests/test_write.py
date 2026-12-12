@@ -248,3 +248,22 @@ def test_state_roundtrip(tmp_path: Path) -> None:
         reloaded = edlio.load(tmp_path / 'myrec')
     assert reloaded.state == 'recovered'
     assert reloaded.group_by_name('videos').state == 'complete'
+
+
+def test_resave_keeps_file_and_media_type(samples_dir: Path, tmp_path: Path) -> None:
+    import shutil
+
+    # Syntalos writes JSON data as file_type 'json.zst' plus media_type 'application/zstd',
+    # and the media type alone does not tell which reader to use
+    shutil.copytree(samples_dir / 'jsoncsv1', tmp_path / 'jsoncsv1')
+    edlio.load(tmp_path / 'jsoncsv1').save()
+
+    mf = toml.loads(
+        (tmp_path / 'jsoncsv1' / 'numbers-json' / 'manifest.toml').read_text(encoding='utf-8')
+    )
+    assert mf['data']['file_type'] == 'json.zst'
+    assert mf['data']['media_type'] == 'application/zstd'
+
+    dset = edlio.load(tmp_path / 'jsoncsv1').dataset_by_name('numbers-json')
+    assert dset.data.file_type == 'json.zst'
+    assert len(next(dset.read_data())) > 0
