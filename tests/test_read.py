@@ -17,6 +17,7 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with this software.  If not, see <http://www.gnu.org/licenses/>.
 
+import typing as T
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -425,6 +426,42 @@ def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     assert len(readers) == 1
     assert not readers[0].has_adjusted_times
     assert readers[0].sync_times is None
+
+
+def test_load_intan_with_split_tsync(samples_dir: Path, tmp_path: Path) -> None:
+    from edlio.dataio.intan import load_data as load_intan_data
+    from edlio.dataio.tsyncfile import TSyncFileMode, TSyncTimeUnit
+
+    from .tsyncwriter import write_tsync
+
+    dset = edlio.load(samples_dir / 'blink1').dataset_by_name('intan-signals')
+    rhd_fnames = list(dset.data.part_paths())
+    sync_points = [(0, 6196), (5000000, 5001000), (10000000, 10002500), (14997000, 14999096)]
+
+    def read_with_parts(*parts: list[tuple[int, int]]) -> T.Any:
+        aux_data = EDLDataFile(tmp_path, file_type='tsync')
+        for i, points in enumerate(parts):
+            fname = 'sync{}-{}.tsync'.format(len(parts), i)
+            write_tsync(
+                tmp_path / fname,
+                points,
+                mode=TSyncFileMode.SYNCPOINTS,
+                units=(TSyncTimeUnit.MICROSECONDS, TSyncTimeUnit.MICROSECONDS),
+                labels=('intan-time', 'master-time'),
+            )
+            aux_data.parts.append(EDLDataPart(fname, i))
+        reader = next(load_intan_data(rhd_fnames, [aux_data]))
+        assert reader.has_adjusted_times
+        return reader.sync_times
+
+    # the same sync points split over two files must give the same times
+    expected = read_with_parts(sync_points)
+    times = read_with_parts(sync_points[:1], sync_points[1:])
+    assert times.units == expected.units
+    assert np.array_equal(times.magnitude, expected.magnitude)
+    assert times[0] == 6.196 * ureg.ms
+    # the clocks drift apart, so this is not just a shifted time vector
+    assert times[100000].to(ureg.ms).magnitude == pytest.approx(5001.0)
 
 
 def test_load_spikeglx(samples_dir: Path) -> None:

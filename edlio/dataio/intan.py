@@ -204,7 +204,7 @@ def load_data(
     """
 
     start_offset = 0 * ureg.usec
-    sync_map = np.empty([0, 2]) * ureg.dimensionless
+    sync_map = np.empty([0, 2]) * ureg.usec
 
     aux_data: EDLDataFile | None = None
     for adf in aux_data_entries:
@@ -215,7 +215,7 @@ def load_data(
             break
 
     if aux_data:
-        tsf_count = 0
+        sync_parts = []
         for tsf in aux_data.read():
             if tsf.sync_mode != TSyncFileMode.SYNCPOINTS:
                 raise ValueError(
@@ -227,13 +227,14 @@ def load_data(
                     'For RHD signal synchronization, both timestamp units in tsync '
                     'file must be microseconds. Found: {}'.format(tsf.time_units)
                 )
-            sync_map = np.vstack((sync_map, tsf.times)) * ureg.usec
-            tsf_count += 1
-        if tsf_count > 1:
+            sync_parts.append(tsf.times)
+        if len(sync_parts) > 1:
             log.warning(
                 'More than one tsync file found for Intan data '
                 '- this is unusual and not a well-tested scenario.'
             )
+        if sync_parts:
+            sync_map = np.vstack(sync_parts) * ureg.usec
 
         if sync_map.shape[0] == 0:
             # this may happen if a recording was interrupted before any sync point was written
