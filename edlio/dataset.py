@@ -221,8 +221,9 @@ class EDLDataFile:
         if dclass == 'json':
             # knowing the JSON schema in advance is very useful
             kwargs['json_schema'] = self._unit_attrs.get('json_schema')
-        elif dclass == 'video':
-            # videos of an interrupted recording may have a few more frames than timestamps
+        elif dclass in ('video', 'rhd'):
+            # data of an interrupted recording may have incomplete timestamps, e.g. videos
+            # may have a few more frames than timestamps
             recovered = self._dataset is not None and self._dataset.state == 'recovered'
             kwargs.setdefault('recovered', recovered)
         elif dclass == 'spikeglx':

@@ -421,11 +421,28 @@ def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     aux_data.parts.append(EDLDataPart('empty.tsync'))
 
     rhd_fname = samples_dir / 'blink1' / 'intan-signals' / 'a870_data_210208_181726.rhd'
-    with pytest.warns(UserWarning, match='without timestamp correction'):
-        readers = list(load_intan_data([rhd_fname], [aux_data]))
+    with pytest.warns(edlio.EDLRecoveredWarning, match='without timestamp correction'):
+        readers = list(load_intan_data([rhd_fname], [aux_data], recovered=True))
     assert len(readers) == 1
     assert not readers[0].has_adjusted_times
     assert readers[0].sync_times is None
+    assert readers[0].digin_channels_raw.shape == (16, 1304640)
+
+    # in a recording that claims to be complete, this is an error
+    with pytest.raises(ValueError, match='Time-sync data for Intan recording is empty'):
+        list(load_intan_data([rhd_fname], [aux_data]))
+
+    # the state of the dataset decides which one it is
+    dset = edlio.EDLDataset('intan-signals')
+    dset.root_path = tmp_path
+    dset.data = EDLDataFile(rhd_fname.parent, file_type='rhd', dataset=dset)
+    dset.data.parts.append(EDLDataPart(rhd_fname.name))
+    dset.add_aux_data(aux_data)
+    with pytest.raises(ValueError, match='Time-sync data for Intan recording is empty'):
+        list(dset.read_data())
+    dset.state = 'recovered'
+    with pytest.warns(edlio.EDLRecoveredWarning, match='without timestamp correction'):
+        assert len(list(dset.read_data())) == 1
 
 
 def test_load_intan_without_sync_data(samples_dir: Path) -> None:

@@ -39,6 +39,7 @@ except ImportError as e:
     ) from e
 
 from .. import ureg
+from ..unit import EDLRecoveredWarning
 from ..dataset import EDLDataFile
 from .tsyncfile import TSyncFileMode
 
@@ -196,6 +197,7 @@ def load_data(
     aux_data_entries: T.Sequence[EDLDataFile],
     do_timesync: bool = True,
     include_nosync_time: bool = False,
+    recovered: bool = False,
 ) -> T.Iterator[SyncIntanReader]:
     """Entry point for automatic dataset loading.
 
@@ -213,6 +215,11 @@ def load_data(
         only shifted by the initial offset to the master clock.
     include_nosync_time
         Also create a time vector that is only shifted by the initial offset.
+    recovered
+        The data was recovered from an interrupted recording, which may have ended
+        before the first sync point was written. If set, an empty time-sync file gives
+        a warning and the data is loaded without adjusted times, instead of raising
+        an error. This is set automatically for datasets with ``state = "recovered"``.
 
     Without any time-sync information, the readers have no adjusted times at all.
     """
@@ -251,10 +258,17 @@ def load_data(
             sync_map = np.vstack(sync_parts) * ureg.usec
 
         if sync_map.shape[0] == 0:
-            # this may happen if a recording was interrupted before any sync point was written
+            if not recovered:
+                raise ValueError(
+                    'Time-sync data for Intan recording is empty. The sync data likely does '
+                    'not belong to this recording, or the recording was interrupted.'
+                )
+            # the recording was interrupted before any sync point was written
             warnings.warn(
                 'Time-sync data for Intan recording is empty, loading data without '
-                'timestamp correction.',
+                'timestamp correction. The recording was interrupted, so no sync point '
+                'was written.',
+                EDLRecoveredWarning,
                 stacklevel=2,
             )
         else:
