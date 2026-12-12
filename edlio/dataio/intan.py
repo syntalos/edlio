@@ -326,7 +326,7 @@ def load_data(
         if do_timesync:
             # convert to seconds and multiply with sampling rate to obtain sample indices
             intan_sync_idx = (sync_map[:, 0].to(ureg.seconds) * sample_rate).magnitude
-            intan_sync_idx = intan_sync_idx.astype(np.int32)
+            intan_sync_idx = intan_sync_idx.astype(np.int64)
             tvec = _make_synced_tsvec(recording_data_len, sample_rate, intan_sync_idx, sync_map)
         else:
             tvec = (
