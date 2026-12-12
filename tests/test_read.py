@@ -653,6 +653,7 @@ def test_load_spikeglx(samples_dir: Path) -> None:
 
 def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> None:
     import shutil
+    import warnings
 
     shutil.copytree(samples_dir / 'spikeglx1', tmp_path / 'spikeglx1')
     grp_dir = tmp_path / 'spikeglx1' / 'spikeglx'
@@ -673,6 +674,37 @@ def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> 
     assert reader.get_approx_master_t_start('imec0.ap') is None
     assert reader.get_approx_master_times('imec0.lf') is None
     assert reader.get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)
+
+    # a start time that can not be one is ignored as well
+    for bad_value in ('nan', 'inf', '-5', 'true', '"24768"'):
+        attrs_fname.write_text(
+            'record_start_master_time_us = {}\n'.format(bad_value) + attrs, encoding='utf-8'
+        )
+        dset = edlio.load(grp_dir).dataset_by_name('sglx-data')
+        with pytest.warns(UserWarning, match='"record_start_master_time_us" attribute'):
+            reader = next(dset.read_data())
+        assert not reader.has_master_start_time
+    attrs_fname.write_text('record_start_master_time_us = 24768\n' + attrs, encoding='utf-8')
+
+    # if the dataset is loaded on its own, a broken remote-control dataset must not
+    # prevent us from reading the data
+    mf_fname = grp_dir / 'sglx-remote' / 'manifest.toml'
+    mf = mf_fname.read_text(encoding='utf-8')
+    mf_fname.write_text("state = 'recording'\n" + mf, encoding='utf-8')
+    dset = edlio.load(grp_dir / 'sglx-data')
+    with pytest.warns(UserWarning, match='Unable to load remote-control dataset "sglx-remote"'):
+        reader = next(dset.read_data())
+    assert not reader.has_master_start_time
+    assert reader.get_signal_size(0, 0, 0) == 120
+
+    # and one that was recovered is used without any complaints
+    mf_fname.write_text("state = 'recovered'\n" + mf, encoding='utf-8')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        reader = next(dset.read_data())
+    assert reader.get_approx_master_t_start('imec0.ap').to(ureg.sec).magnitude == pytest.approx(
+        0.024768
+    )
 
     # without the remote-control dataset, we can not align anything either
     shutil.rmtree(grp_dir / 'sglx-remote')

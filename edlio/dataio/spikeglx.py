@@ -62,6 +62,7 @@ their file, not in SpikeGLX time. To get them in master time, add the master-tim
 
 from __future__ import annotations
 
+import math
 import typing as T
 import warnings
 from pathlib import Path
@@ -79,6 +80,7 @@ except ImportError as e:
     ) from e
 
 from .. import ureg
+from ..unit import EDLError, EDLRecoveredWarning
 from ..group import EDLGroup
 from ..dataset import EDLDataset, EDLDataFile
 
@@ -223,7 +225,21 @@ def _find_remote_ctl_dataset(dataset: EDLDataset | None) -> EDLDataset | None:
         ctl_path = dataset.root_path / ctl_name
         if (ctl_path / 'manifest.toml').is_file():
             ctl_dset = EDLDataset()
-            ctl_dset.load(ctl_path)
+            try:
+                with warnings.catch_warnings():
+                    # we only want its attributes, so nobody needs to know that it was recovered
+                    warnings.simplefilter('ignore', EDLRecoveredWarning)
+                    ctl_dset.load(ctl_path)
+            except (EDLError, OSError, ValueError, KeyError) as e:
+                # the SpikeGLX data itself is fine, we only lose its start time
+                warnings.warn(
+                    'Unable to load remote-control dataset "{}" of SpikeGLX dataset "{}", start '
+                    'times are not aligned to the master clock: {}'.format(
+                        ctl_name, dataset.name, str(e)
+                    ),
+                    stacklevel=3,
+                )
+                return None
     if ctl_dset is None:
         warnings.warn(
             'Remote-control dataset "{}" of SpikeGLX dataset "{}" was not found, start times are not '
@@ -242,7 +258,17 @@ def _record_start_time(dataset: EDLDataset | None) -> float | None:
     # NOTE: We must not use the sample-count reference points or the time-sync files of this
     # dataset for anything, the polled sample counts are not accurate enough.
     start_us = ctl_dset.attributes.get('record_start_master_time_us')
-    if isinstance(start_us, bool) or not isinstance(start_us, (int, float)):
+    if isinstance(start_us, (int, float)) and not isinstance(start_us, bool):
+        if not math.isfinite(start_us) or start_us < 0:
+            # the master clock starts at zero, so this can not be a time on it
+            warnings.warn(
+                'Remote-control dataset "{}" has an invalid "record_start_master_time_us" '
+                'attribute ({}), times of the SpikeGLX data are not aligned to the master '
+                'clock.'.format(ctl_dset.name, start_us),
+                stacklevel=3,
+            )
+            return None
+    else:
         # the module did not start the recording itself (e.g. it was only monitoring SpikeGLX)
         warnings.warn(
             'Remote-control dataset "{}" has no "record_start_master_time_us" attribute, times of '
