@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import os
 import typing as T
 import itertools
 from pathlib import Path
@@ -96,6 +97,29 @@ def _read_video_aux_data(
     )
 
 
+def _match_tsync_files_to_videos(
+    video_fnames: T.Sequence[os.PathLike[str]], tsync_fnames: T.Sequence[os.PathLike[str]]
+) -> list[int]:
+    """Find the position of the tsync file of each video.
+
+    Syntalos names the timestamps of video "<name>.mkv" "<name>_timestamps.tsync", but
+    Syntalos >= 3.0.x <= 3.2.x does not list the two kinds of files in the same order if a video
+    recording was stopped and started again. If the names do not match one video
+    each, the files are expected to be in the same order as the videos.
+    """
+    positions = {Path(fname).name: i for i, fname in enumerate(tsync_fnames)}
+    in_order = list(range(len(tsync_fnames)))
+    if len(positions) != len(tsync_fnames) or len(tsync_fnames) != len(video_fnames):
+        return in_order
+    order = []
+    for fname in video_fnames:
+        pos = positions.pop(Path(fname).stem + '_timestamps.tsync', None)
+        if pos is None:
+            return in_order
+        order.append(pos)
+    return order
+
+
 def _warn_about_spare_timestamps(
     sync_map_gen: T.Iterator[tuple[int, PlainQuantity[int]]],
     recovered: bool,
@@ -165,6 +189,7 @@ def load_data(
     # again at zero. If we have that, each video is matched with its own timestamps, so
     # a file that has too many or too few of them does not shift the times of all the
     # files after it. Otherwise all timestamps are read as one long list.
+    # The tsync file of each video is found by its name, if possible.
     sync_map_gen: T.Iterator[tuple[int, PlainQuantity[int]]] | None = None
     sync_parts_gen: T.Iterator[T.Iterator[tuple[int, PlainQuantity[int]]]] | None = None
     if aux_data:
@@ -174,6 +199,8 @@ def load_data(
             and len(aux_data.parts) == len(video_fnames)
         ):
             tsync_files = list(aux_data.read())
+            order = _match_tsync_files_to_videos(video_fnames, list(aux_data.part_paths()))
+            tsync_files = [tsync_files[i] for i in order]
             sync_parts = [_read_tsync_times(tsf) for tsf in tsync_files]
             if all(tsf.times.shape[0] == 0 or tsf.times[0, 0] == 0 for tsf in tsync_files[1:]):
                 sync_parts_gen = iter(sync_parts)

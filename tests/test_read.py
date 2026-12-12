@@ -498,6 +498,48 @@ def test_load_multipart_video(samples_dir: Path, tmp_path: Path) -> None:
     assert frames[24].time == 24 * 40000 * ureg.usec
 
 
+def test_load_video_sections(samples_dir: Path, tmp_path: Path) -> None:
+    import shutil
+    import warnings
+
+    from .tsyncwriter import write_tsync
+
+    # A video recording that was stopped and started again twice. Syntalos <= 3.2.x lists
+    # the timestamp files of these sections in a different order than the videos.
+    video_fname = samples_dir / 'recovered1' / 'videos' / 'camera' / '1c0d7e42-camera.mkv'
+    names = ['cam', 'cam_sec1', 'cam_sec2']
+    video_fnames = []
+    for i, name in enumerate(names):
+        shutil.copyfile(video_fname, tmp_path / (name + '.mkv'))
+        video_fnames.append(tmp_path / (name + '.mkv'))
+        write_tsync(
+            tmp_path / (name + '_timestamps.tsync'),
+            [(n, (i * 100 + n) * 40000) for n in range(24)],
+        )
+
+    aux_data = EDLDataFile(tmp_path, file_type='tsync')
+    for i, name in enumerate(['cam_sec1', 'cam_sec2', 'cam']):
+        aux_data.parts.append(EDLDataPart(name + '_timestamps.tsync', i))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        frames = list(load_video_data(video_fnames, [aux_data]))
+    assert len(frames) == 72
+    assert [frames[i].index for i in (0, 24, 48, 71)] == [0, 0, 0, 23]
+    assert [frames[i].time for i in (0, 24, 48)] == [
+        0 * ureg.usec,
+        100 * 40000 * ureg.usec,
+        200 * 40000 * ureg.usec,
+    ]
+
+    # if one name does not match, the files are paired by their position
+    shutil.move(tmp_path / 'cam.mkv', tmp_path / 'other.mkv')
+    video_fnames[0] = tmp_path / 'other.mkv'
+    frames = list(load_video_data(video_fnames, [aux_data]))
+    assert len(frames) == 72
+    assert frames[0].time == 100 * 40000 * ureg.usec
+
+
 def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     from edlio.dataio.intan import load_data as load_intan_data
     from edlio.dataio.tsyncfile import TSyncFileMode, TSyncTimeUnit
