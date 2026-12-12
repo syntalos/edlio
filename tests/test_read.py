@@ -635,8 +635,14 @@ def test_load_spikeglx(samples_dir: Path) -> None:
     assert times.shape == (5,)
     assert times[0].to(ureg.sec).magnitude == pytest.approx(0.024768 + 5 / 2500)
 
-    with pytest.raises(ValueError):
-        reader.get_approx_master_t_start('nidq')
+    # unknown streams give the same error, however they are named
+    for bad_stream in ('nidq', -1, 4, 99):
+        with pytest.raises(ValueError, match='not found|out of range'):
+            reader.get_approx_master_time_offset(bad_stream)
+        with pytest.raises(ValueError, match='not found|out of range'):
+            reader.get_approx_master_t_start(bad_stream)
+        with pytest.raises(ValueError, match='not found|out of range'):
+            reader.get_approx_master_times(bad_stream)
 
     # the dataset still finds its remote-control dataset when it is loaded on its own
     dset = edlio.load(samples_dir / 'spikeglx1' / 'spikeglx' / 'sglx-data')

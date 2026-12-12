@@ -126,8 +126,8 @@ class EDLSpikeGLXReader(SpikeGLXIO):
         return dict(self._time_offsets)
 
     def _stream_index(self, stream: int | str) -> int:
+        names = list(self.header['signal_streams']['name'])
         if isinstance(stream, str):
-            names = list(self.header['signal_streams']['name'])
             if stream not in names:
                 raise ValueError(
                     'SpikeGLX stream "{}" not found (available: {})'.format(
@@ -135,7 +135,15 @@ class EDLSpikeGLXReader(SpikeGLXIO):
                     )
                 )
             return names.index(stream)
-        return int(stream)
+
+        stream_index = int(stream)
+        if not 0 <= stream_index < len(names):
+            raise ValueError(
+                'SpikeGLX stream index {} is out of range (there are {} streams)'.format(
+                    stream_index, len(names)
+                )
+            )
+        return stream_index
 
     def get_approx_master_time_offset(self, stream: int | str) -> pint.Quantity[float] | None:
         """Get the offset from SpikeGLX time to master time for a stream.
