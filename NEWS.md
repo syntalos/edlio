@@ -1,3 +1,37 @@
+Version 0.3.5
+-------------
+Released: 2026-12-12
+
+### Features:
+ * Read the completion state of EDL units
+ * Allow data parts in subdirectories of a dataset
+ * Add experimental reader for SpikeGLX data
+
+### Bugfixes:
+ * Don't require unit keys in extended-pandas JSON files
+ * video: Stop at the last timestamp of recovered videos
+ * intan: Don't crash on empty time-sync files
+ * Check data part paths when writing them as well
+ * Keep data paths valid when a dataset is renamed or moved
+ * Leave a unit untouched if moving it to another group fails
+ * Load units from paths like "." and via renamed symlinks
+ * Avoid same-path renames when loading collections
+ * tsync: Report truncated files with a proper error
+ * intan: Fix reading time-sync data that is split into multiple files
+ * intan: Fully set up readers that have no time-sync data
+ * intan: Treat empty time-sync files like the video reader does
+ * intan: Do not overflow sync sample indices of long recordings
+ * intan: Keep sample times if a sync point is past the end of the data
+ * video: Warn if a video ends before its timestamps do
+ * video: Match each video file with its own timestamp file
+ * video: Find the timestamps of each video by name
+
+### Miscellaneous:
+ * Tighten OpenCV dependency to ensure AV1 support
+
+### Contributors:
+ Matthias Klumpp, caenrigen
+
 Version 0.3.4
 -------------
 Released: 2026-06-18
