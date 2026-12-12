@@ -57,6 +57,7 @@ class SyncIntanReader(IntanRawIO, BaseFromRaw):
         IntanRawIO.__init__(self, filename=intan_filename)
         BaseFromRaw.__init__(self, intan_filename)
         self._sync_ts = None
+        self._nosync_ts = None
         self._timestamp_len = 0
         self._digin_channels: np.ndarray | None = None
 
@@ -79,7 +80,6 @@ class SyncIntanReader(IntanRawIO, BaseFromRaw):
         if self._digin_channels is not None:
             return self._digin_channels
 
-        ts_len = self._timestamp_len
         digin_raw = None
         dig_fields = ('DIGITAL-IN', 'USB board digital input channel')
         for field in dig_fields:
@@ -97,7 +97,7 @@ class SyncIntanReader(IntanRawIO, BaseFromRaw):
             # FIXME: We just assume 16 digital channels. This code should actually go into NEO
             # in a better form, instead of being hacked in here
             digin_chan_n = 16
-            self._digin_channels = np.zeros((digin_chan_n, ts_len), dtype=bool)
+            self._digin_channels = np.zeros((digin_chan_n, digin_raw.size), dtype=bool)
             for i in range(0, digin_chan_n):
                 self._digin_channels[i, :] = np.not_equal(np.bitwise_and(digin_raw, (1 << i)), 0)
         else:
@@ -201,6 +201,20 @@ def load_data(
 
     This function is used internally to load Intan RHD signals data
     and apply time synchronization.
+
+    Parameters
+    ----------
+    part_paths
+        Paths of the RHD files, in order.
+    aux_data_entries
+        Auxiliary data of the dataset, used to find the time-sync information.
+    do_timesync
+        Correct the timestamps using all sync points. If disabled, the times are
+        only shifted by the initial offset to the master clock.
+    include_nosync_time
+        Also create a time vector that is only shifted by the initial offset.
+
+    Without any time-sync information, the readers have no adjusted times at all.
     """
 
     start_offset = 0 * ureg.usec
@@ -254,16 +268,9 @@ def load_data(
         )
     )
 
-    intan_readers = []
-    for fname in part_paths:
-        reader = SyncIntanReader(fname)
-        if not has_sync_info:
-            yield reader
-            continue
-        # data is lazily loaded from an mmap'ed file, so we can stash all readers here for now
-        intan_readers.append(reader)
-    if not has_sync_info:
-        # all readers were already returned, there is nothing to synchronize
+    # data is lazily loaded from an mmap'ed file, so we can stash all readers here for now
+    intan_readers = [SyncIntanReader(fname) for fname in part_paths]
+    if not intan_readers:
         return
 
     # sanity checks and collect absolute data length of the whole recording
@@ -278,27 +285,42 @@ def load_data(
                     'Samplig rate in Intan recording slice file differs from previous '
                     'files. The data may not belong to the same recording.'
                 )
-        reader._timestamp_len = reader._raw_data['timestamp'].size
+        timestamps = reader._raw_data['timestamp']
+        if not hasattr(timestamps, 'size'):
+            # Data that is split into one file per channel has no single timestamp
+            # array. We never supported time vectors for it, but it can still be
+            # read if no times are needed.
+            if has_sync_info or include_nosync_time:
+                raise ValueError(
+                    'Can not create time vectors for Intan data that is stored as '
+                    'one file per channel.'
+                )
+            continue
+        reader._timestamp_len = timestamps.size
         recording_data_len += reader._timestamp_len
 
     if sample_rate is None:
         raise ValueError('Unable to determine sample rate from Intan data.')
 
-    # convert to seconds and multiply with sampling rate to obtain sample indices
-    intan_sync_idx = (sync_map[:, 0].to(ureg.seconds) * sample_rate).magnitude
-    intan_sync_idx = intan_sync_idx.astype(np.int32)
-
-    tvec_noadj: pint.Quantity[np.ndarray] | None = None  # silence pylint
+    # without sync information the start offset is zero, so this is plain device time
+    tvec_noadj: pint.Quantity[np.ndarray] | None = None
     if include_nosync_time:
         tvec_noadj = _make_nosync_tsvec(recording_data_len, sample_rate, start_offset)
-    if do_timesync:
-        tvec = _make_synced_tsvec(recording_data_len, sample_rate, intan_sync_idx, sync_map)
-    else:
-        tvec = (
-            tvec_noadj
-            if tvec_noadj is not None
-            else _make_nosync_tsvec(recording_data_len, sample_rate, start_offset)
-        )
+
+    # we can only provide adjusted times if we know how the device clock relates to the master clock
+    tvec: pint.Quantity[np.ndarray] | None = None
+    if has_sync_info:
+        if do_timesync:
+            # convert to seconds and multiply with sampling rate to obtain sample indices
+            intan_sync_idx = (sync_map[:, 0].to(ureg.seconds) * sample_rate).magnitude
+            intan_sync_idx = intan_sync_idx.astype(np.int32)
+            tvec = _make_synced_tsvec(recording_data_len, sample_rate, intan_sync_idx, sync_map)
+        else:
+            tvec = (
+                tvec_noadj
+                if tvec_noadj is not None
+                else _make_nosync_tsvec(recording_data_len, sample_rate, start_offset)
+            )
 
     last_ts_idx = 0
     for reader in intan_readers:
@@ -307,7 +329,8 @@ def load_data(
         if tvec_noadj is not None:
             reader._nosync_ts = tvec_noadj[last_ts_idx : last_ts_idx + ts_len]
 
-        reader._sync_ts = tvec[last_ts_idx : last_ts_idx + ts_len]
+        if tvec is not None:
+            reader._sync_ts = tvec[last_ts_idx : last_ts_idx + ts_len]
         last_ts_idx += ts_len
 
         yield reader

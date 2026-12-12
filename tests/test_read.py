@@ -428,6 +428,32 @@ def test_load_intan_with_empty_tsync(samples_dir: Path, tmp_path: Path) -> None:
     assert readers[0].sync_times is None
 
 
+def test_load_intan_without_sync_data(samples_dir: Path) -> None:
+    from edlio.dataio.intan import load_data as load_intan_data
+
+    rhd_fname = samples_dir / 'blink1' / 'intan-signals' / 'a870_data_210208_181726.rhd'
+    readers = list(load_intan_data([rhd_fname], []))
+    assert len(readers) == 1
+    reader = readers[0]
+    assert not reader.has_adjusted_times
+    assert reader.sync_times is None
+    assert reader._nosync_ts is None
+
+    # the reader must be fully usable without time-sync data
+    assert reader._timestamp_len == 1304640
+    assert reader.digin_channels_raw.shape == (16, 1304640)
+    assert reader.digin_channels_raw.any()
+
+    # there is no offset to the master clock, so this is the plain device time
+    reader = next(load_intan_data([rhd_fname], [], do_timesync=False, include_nosync_time=True))
+    assert not reader.has_adjusted_times
+    assert reader._nosync_ts.shape == (1304640,)
+    assert reader._nosync_ts[0] == 0 * ureg.ms
+    assert reader._nosync_ts[20000].to(ureg.ms).magnitude == pytest.approx(1000.0)
+
+    assert not list(load_intan_data([], []))
+
+
 def test_load_intan_with_split_tsync(samples_dir: Path, tmp_path: Path) -> None:
     from edlio.dataio.intan import load_data as load_intan_data
     from edlio.dataio.tsyncfile import TSyncFileMode, TSyncTimeUnit
