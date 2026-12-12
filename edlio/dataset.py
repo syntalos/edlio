@@ -28,6 +28,12 @@ from .unit import EDLUnit, EDLError
 from .dataio import DATA_LOADERS, load_dataio_module
 
 
+def _is_part_fname_valid(fname: str | os.PathLike[str]) -> bool:
+    """Check that a data part name is a relative path that stays within its dataset directory."""
+    norm_fname = Path(os.path.normpath(os.fspath(fname)))
+    return bool(norm_fname.parts) and not norm_fname.anchor and norm_fname.parts[0] != '..'
+
+
 @functools.total_ordering
 class EDLDataPart:
     """Describes a part of a data block that has been split into multiple files."""
@@ -148,6 +154,12 @@ class EDLDataFile:
     ) -> tuple[EDLDataPart, Path]:
         if not fname:
             raise ValueError('File name is not valid.')
+        if not _is_part_fname_valid(fname):
+            # we would not be able to load the dataset again
+            raise ValueError(
+                'File name "{}" is not valid: Data parts must be within the dataset '
+                'directory.'.format(fname)
+            )
         _, fext = os.path.splitext(str(fname))
         if fext and fext.startswith('.'):
             fext = fext[1:]
@@ -288,8 +300,7 @@ class EDLDataset(EDLUnit):
         for pi in d.get('parts', []):
             # parts may be in subdirectories, but must stay within the dataset directory
             fname = str(pi['fname'])
-            norm_fname = Path(os.path.normpath(fname))
-            if not norm_fname.parts or norm_fname.anchor or norm_fname.parts[0] == '..':
+            if not _is_part_fname_valid(fname):
                 raise EDLError(
                     'Data part "{}" of dataset "{}" is not within the dataset directory.'.format(
                         fname, self.path
@@ -341,7 +352,14 @@ class EDLDataset(EDLUnit):
             d['summary'] = df.summary
         d['parts'] = []
         for part in df.parts:
-            pd: dict[str, T.Any] = {'fname': str(part.fname)}
+            if not _is_part_fname_valid(part.fname):
+                raise EDLError(
+                    'Data part "{}" of dataset "{}" is not within the dataset directory.'.format(
+                        part.fname, self.path
+                    )
+                )
+            # subdirectories are always separated by a slash, no matter where we run
+            pd: dict[str, T.Any] = {'fname': part.fname.as_posix()}
             if part.index >= 0:
                 pd['index'] = part.index
             d['parts'].append(pd)

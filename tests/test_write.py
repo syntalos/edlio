@@ -23,7 +23,7 @@ import pytest
 import tomlkit as toml
 
 import edlio
-from edlio import EDLDataFile
+from edlio import EDLDataFile, EDLDataPart
 
 
 def _build_collection(root: Path) -> edlio.EDLCollection:
@@ -88,6 +88,45 @@ def test_new_part_works_on_freshly_created_dataset(tmp_path: Path) -> None:
     _, path = dset.data.new_part('values.csv')
     assert path == dset.path / 'values.csv'
     assert list(dset.data.part_paths()) == [dset.path / 'values.csv']
+
+
+def test_parts_in_subdirectories_roundtrip(tmp_path: Path) -> None:
+    coll = edlio.EDLCollection('rec')
+    coll.root_path = tmp_path
+    dset = coll.dataset_by_name('numbers', create=True)
+
+    _, path = dset.data.new_part(Path('run0') / 'values.csv')
+    assert path == dset.path / 'run0' / 'values.csv'
+    aux = EDLDataFile(dset.path, file_type='tsync')
+    aux.new_part('sync/values.tsync')
+    dset.add_aux_data(aux)
+    coll.save()
+
+    # the manifest always uses a slash as separator
+    mf = toml.loads((dset.path / 'manifest.toml').read_text(encoding='utf-8'))
+    assert mf['data']['parts'][0]['fname'] == 'run0/values.csv'
+    assert mf['data_aux'][0]['parts'][0]['fname'] == 'sync/values.tsync'
+
+    reloaded = edlio.load(tmp_path / 'rec').dataset_by_name('numbers')
+    assert list(reloaded.data.part_paths()) == [dset.path / 'run0' / 'values.csv']
+    assert list(reloaded.aux_data[0].part_paths()) == [dset.path / 'sync' / 'values.tsync']
+
+
+def test_parts_outside_of_dataset_are_rejected(tmp_path: Path) -> None:
+    coll = edlio.EDLCollection('rec')
+    coll.root_path = tmp_path
+    dset = coll.dataset_by_name('numbers', create=True)
+
+    # we would refuse to load such a dataset, so we must not write one
+    for bad_fname in ('../escape.csv', str(tmp_path / 'abs.csv'), 'a/../../x.csv', '.'):
+        with pytest.raises(ValueError, match='within the dataset directory'):
+            dset.data.new_part(bad_fname)
+    assert dset.data.parts == []
+
+    dset.data.file_type = 'csv'
+    dset.data.parts.append(EDLDataPart('../escape.csv'))
+    with pytest.raises(edlio.EDLError, match='not within the dataset directory'):
+        dset.save()
 
 
 def test_save_dataset_without_parts_omits_data(tmp_path: Path) -> None:
