@@ -22,7 +22,6 @@ from __future__ import annotations
 import os
 import typing as T
 import logging as log
-import warnings
 from pathlib import Path
 
 import pint
@@ -40,6 +39,7 @@ except ImportError as e:
 
 from .. import ureg
 from ..unit import EDLRecoveredWarning
+from ..utils import warn_user
 from ..dataset import EDLDataFile
 from .tsyncfile import TSyncFileMode
 
@@ -264,12 +264,11 @@ def load_data(
                     'not belong to this recording, or the recording was interrupted.'
                 )
             # the recording was interrupted before any sync point was written
-            warnings.warn(
+            warn_user(
                 'Time-sync data for Intan recording is empty, loading data without '
                 'timestamp correction. The recording was interrupted, so no sync point '
                 'was written.',
                 EDLRecoveredWarning,
-                stacklevel=2,
             )
         else:
             # the very first entry in the tsync file is the initial Intan to master-clock offset

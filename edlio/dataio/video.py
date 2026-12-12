@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import typing as T
-import warnings
 from pathlib import Path
 from collections.abc import Generator
 
@@ -30,6 +29,7 @@ from pint.facets.plain import PlainQuantity
 
 from .. import ureg
 from ..unit import EDLRecoveredWarning
+from ..utils import warn_user
 from ..dataset import EDLDataFile
 from .tsyncfile import TSyncFileMode
 
@@ -116,15 +116,13 @@ def _warn_about_spare_timestamps(
     ).format(spare_count)
     if recovered:
         # the video file is not flushed as often as the timestamps are
-        warnings.warn(
+        warn_user(
             msg + ' The recording was interrupted, so they were likely never written.',
             EDLRecoveredWarning,
-            stacklevel=3,
         )
     else:
-        warnings.warn(
+        warn_user(
             msg + ' The video may be damaged, or the sync data does not belong to it.',
-            stacklevel=3,
         )
 
 
@@ -207,11 +205,10 @@ def load_data(
                                 'Video "{}" has more frames than timestamps, only the first {} '
                                 'frame(s) of this {} have one.'
                             ).format(fname, known_count, 'file' if sync_parts_gen else 'dataset')
-                        warnings.warn(
+                        warn_user(
                             msg + ' The recording was interrupted, so we stop reading at the '
                             'last frame with a timestamp.',
                             EDLRecoveredWarning,
-                            stacklevel=2,
                         )
                         if sync_parts_gen is not None:
                             # the next file has its own timestamps

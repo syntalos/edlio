@@ -82,6 +82,7 @@ except ImportError as e:
 from .. import ureg
 from ..unit import EDLError, EDLRecoveredWarning
 from ..group import EDLGroup
+from ..utils import warn_user
 from ..dataset import EDLDataset, EDLDataFile
 
 __all__ = ['EDLSpikeGLXReader', 'load_data']
@@ -202,26 +203,23 @@ class EDLSpikeGLXReader(SpikeGLXIO):
 def _find_remote_ctl_dataset(dataset: EDLDataset | None) -> EDLDataset | None:
     """Find the dataset of the Syntalos module that controlled the SpikeGLX recording."""
     if dataset is None:
-        warnings.warn(
+        warn_user(
             'No EDL dataset given for SpikeGLX data, start times are not aligned to the master clock.',
-            stacklevel=3,
         )
         return None
 
     ctl_name = str(dataset.attributes.get('remote_ctl_dataset', ''))
     if not ctl_name:
-        warnings.warn(
+        warn_user(
             'SpikeGLX dataset "{}" has no "remote_ctl_dataset" attribute, times are not aligned '
             'to the master clock.'.format(dataset.name),
-            stacklevel=3,
         )
         return None
     # the name is that of a sibling directory, so it must not point anywhere else
     if ctl_name in ('.', '..') or '/' in ctl_name or '\\' in ctl_name:
-        warnings.warn(
+        warn_user(
             'SpikeGLX dataset "{}" names an invalid remote-control dataset "{}", start times are not '
             'aligned to the master clock.'.format(dataset.name, ctl_name),
-            stacklevel=3,
         )
         return None
 
@@ -240,19 +238,17 @@ def _find_remote_ctl_dataset(dataset: EDLDataset | None) -> EDLDataset | None:
                     ctl_dset.load(ctl_path)
             except (EDLError, OSError, ValueError, KeyError) as e:
                 # the SpikeGLX data itself is fine, we only lose its start time
-                warnings.warn(
+                warn_user(
                     'Unable to load remote-control dataset "{}" of SpikeGLX dataset "{}", start '
                     'times are not aligned to the master clock: {}'.format(
                         ctl_name, dataset.name, str(e)
                     ),
-                    stacklevel=3,
                 )
                 return None
     if ctl_dset is None:
-        warnings.warn(
+        warn_user(
             'Remote-control dataset "{}" of SpikeGLX dataset "{}" was not found, start times are not '
             'aligned to the master clock.'.format(ctl_name, dataset.name),
-            stacklevel=3,
         )
     return ctl_dset
 
@@ -269,19 +265,17 @@ def _record_start_time(dataset: EDLDataset | None) -> float | None:
     if isinstance(start_us, (int, float)) and not isinstance(start_us, bool):
         if not math.isfinite(start_us) or start_us < 0:
             # the master clock starts at zero, so this can not be a time on it
-            warnings.warn(
+            warn_user(
                 'Remote-control dataset "{}" has an invalid "record_start_master_time_us" '
                 'attribute ({}), times of the SpikeGLX data are not aligned to the master '
                 'clock.'.format(ctl_dset.name, start_us),
-                stacklevel=3,
             )
             return None
     else:
         # the module did not start the recording itself (e.g. it was only monitoring SpikeGLX)
-        warnings.warn(
+        warn_user(
             'Remote-control dataset "{}" has no "record_start_master_time_us" attribute, times of '
             'the SpikeGLX data are not aligned to the master clock.'.format(ctl_dset.name),
-            stacklevel=3,
         )
         return None
     return float(start_us) / 1e6
@@ -355,7 +349,7 @@ def load_data(
                 # The recording was started with the very first file that was written. If that
                 # one is missing, we would place data at the start that was acquired much later.
                 # This should not happen for runs that Syntalos controlled.
-                warnings.warn(
+                warn_user(
                     'SpikeGLX data in "{}" starts with gate {} and trigger {} instead of the '
                     'first one. The data from the start of the recording is missing, start times '
                     'are not aligned to the master clock.'.format(
@@ -363,7 +357,6 @@ def load_data(
                         '?' if gate is None else gate,
                         '?' if trigger is None else trigger,
                     ),
-                    stacklevel=2,
                 )
                 record_start = None
             else:

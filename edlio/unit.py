@@ -22,13 +22,12 @@ from __future__ import annotations
 import os
 import uuid
 import typing as T
-import warnings
 from pathlib import Path
 from datetime import datetime
 
 import tomlkit as toml
 
-from .utils import listify, sanitize_name
+from .utils import listify, warn_user, sanitize_name
 
 # version of the EDL specification
 EDL_FORMAT_VERSION: str = '1'
@@ -256,13 +255,12 @@ class EDLUnit:
         self._state = T.cast(EDLUnitState, state)
         if self._state == 'recovered' and not self._has_recovered_ancestor():
             # warn only once for a whole tree of recovered units
-            warnings.warn(
+            warn_user(
                 (
                     'EDL unit "{}" was recovered from an interrupted recording. '
                     'Its data may end earlier than expected.'
                 ).format(self.path),
                 EDLRecoveredWarning,
-                stacklevel=2,
             )
 
         if (self.path / 'attributes.toml').is_file():

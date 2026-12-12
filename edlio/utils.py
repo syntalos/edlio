@@ -17,12 +17,34 @@
 # You should have received a copy of the GNU Lesser General Public License
 # along with this software.  If not, see <http://www.gnu.org/licenses/>.
 
+import os
 import random
 import string
 import typing as T
+import warnings
 import collections
 
 _T = T.TypeVar('_T')
+
+# directory of this package, to find out which code is ours
+_PACKAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '')
+
+
+def warn_user(message: str, category: type[Warning] = UserWarning) -> None:
+    """
+    Emit a warning that is attributed to the code which called into edlio.
+
+    A fixed stack level can not do this, as the same warning is reached through
+    call chains of different depth (nested units, data loaders, generators).
+
+    Parameters
+    ----------
+    message
+        The warning message.
+    category
+        The category of the warning.
+    """
+    warnings.warn(message, category, skip_file_prefixes=(_PACKAGE_DIR,))
 
 
 def sanitize_name(name: str | None) -> str | None:

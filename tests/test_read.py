@@ -745,3 +745,39 @@ def test_load_spikeglx_without_first_gate(samples_dir: Path, tmp_path: Path) -> 
     assert not readers[0].has_master_start_time
     assert readers[0].get_approx_master_t_start('imec0.ap') is None
     assert readers[0].get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)
+
+
+def test_warnings_point_to_caller(samples_dir: Path, tmp_path: Path) -> None:
+    import shutil
+    import warnings
+
+    def check_location(wlist: list[warnings.WarningMessage], count: int) -> None:
+        # the warning must name the code that called into edlio, not edlio itself
+        assert len(wlist) == count
+        for w in wlist:
+            assert w.filename == __file__
+
+    with warnings.catch_warnings(record=True) as wlist:
+        warnings.simplefilter('always')
+        coll = edlio.load(samples_dir / 'recovered1')
+        check_location(wlist, 1)
+        del wlist[:]
+        edlio.load(samples_dir / 'recovered1' / 'videos' / 'camera')
+        check_location(wlist, 1)
+        del wlist[:]
+        list(coll.group_by_name('videos').dataset_by_name('camera').read_data())
+        check_location(wlist, 1)
+        del wlist[:]
+
+        # warnings from different depths of the SpikeGLX loader
+        shutil.copytree(samples_dir / 'spikeglx1', tmp_path / 'spikeglx1')
+        grp_dir = tmp_path / 'spikeglx1' / 'spikeglx'
+        attrs_fname = grp_dir / 'sglx-remote' / 'attributes.toml'
+        attrs = attrs_fname.read_text(encoding='utf-8')
+        attrs_fname.write_text(attrs.replace('record_start_master_time_us', 'unused'), 'utf-8')
+        next(edlio.load(grp_dir).dataset_by_name('sglx-data').read_data())
+        check_location(wlist, 1)
+        del wlist[:]
+        shutil.rmtree(grp_dir / 'sglx-remote')
+        next(edlio.load(grp_dir).dataset_by_name('sglx-data').read_data())
+        check_location(wlist, 1)
