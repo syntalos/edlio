@@ -680,3 +680,30 @@ def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> 
     with pytest.warns(UserWarning, match='"sglx-remote" .* was not found'):
         reader = next(dset.read_data())
     assert not reader.has_master_start_time
+
+
+def test_load_spikeglx_without_first_gate(samples_dir: Path, tmp_path: Path) -> None:
+    import shutil
+
+    shutil.copytree(samples_dir / 'spikeglx1', tmp_path / 'spikeglx1')
+    dset_dir = tmp_path / 'spikeglx1' / 'spikeglx' / 'sglx-data'
+
+    # pretend that the first gate was lost and the data starts with the second one
+    for path in sorted(dset_dir.rglob('*_g0*'), key=lambda p: len(p.parts), reverse=True):
+        if path.suffix == '.meta':
+            path.write_text(
+                path.read_text(encoding='utf-8').replace('_g0', '_g1'), encoding='utf-8'
+            )
+        path.rename(path.with_name(path.name.replace('_g0', '_g1')))
+    mf_fname = dset_dir / 'manifest.toml'
+    mf_fname.write_text(
+        mf_fname.read_text(encoding='utf-8').replace('_g0', '_g1'), encoding='utf-8'
+    )
+
+    dset = edlio.load(tmp_path / 'spikeglx1').group_by_name('spikeglx').dataset_by_name('sglx-data')
+    with pytest.warns(UserWarning, match='starts with gate 1 and trigger 0'):
+        readers = list(dset.read_data())
+    assert len(readers) == 1
+    assert not readers[0].has_master_start_time
+    assert readers[0].get_approx_master_t_start('imec0.ap') is None
+    assert readers[0].get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)

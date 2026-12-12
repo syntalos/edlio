@@ -44,7 +44,8 @@ constant offset from SpikeGLX time to master time for each stream from it::
     t_master = t_spikeglx + offset
 
 The first sample is the one of the first run directory (the first gate), all later ones use the
-same offset.
+same offset. If the data does not start with the first gate and trigger (``g0_t0``), the start of
+the recording is missing and no offset is computed at all.
 
 This is a **rough** alignment of the start of the data, and nothing more. SpikeGLX does not start
 writing at the instant it acknowledges the command (and with a trigger mode other than "immediate"
@@ -266,6 +267,25 @@ def _approx_master_time_offsets(reader: SpikeGLXIO, record_start: float) -> dict
     return offsets
 
 
+def _first_gate_and_trigger(reader: SpikeGLXIO) -> tuple[int | None, int | None]:
+    """Get the gate and trigger index of the first segment in a run directory.
+
+    An index is None if it is not known, e.g. because the files were renamed
+    or concatenated.
+    """
+    gates = set()
+    triggers = set()
+    for (seg_index, _), info in reader.signals_info_dict.items():
+        if seg_index != 0:
+            continue
+        gates.add(info.get('gate_num'))
+        triggers.add(info.get('trigger_num'))
+
+    gate = min((g for g in gates if isinstance(g, int)), default=None)
+    trigger = min((t for t in triggers if isinstance(t, int)), default=None)
+    return gate, trigger
+
+
 def load_data(
     part_paths: T.Iterable[Path],
     aux_data_entries: T.Sequence[EDLDataFile],
@@ -296,8 +316,25 @@ def load_data(
     for path in part_paths:
         reader = EDLSpikeGLXReader(path, offsets)
         if record_start is not None and offsets is None:
-            # the recording started with the first run directory, all later ones
-            # continue in the same SpikeGLX time base
-            offsets = _approx_master_time_offsets(reader, record_start)
-            reader._set_approx_master_time_offsets(offsets)  # pylint: disable=protected-access
+            gate, trigger = _first_gate_and_trigger(reader)
+            if gate not in (None, 0) or trigger not in (None, 0):
+                # The recording was started with the very first file that was written. If that
+                # one is missing, we would place data at the start that was acquired much later.
+                # This should not happen for runs that Syntalos controlled.
+                warnings.warn(
+                    'SpikeGLX data in "{}" starts with gate {} and trigger {} instead of the '
+                    'first one. The data from the start of the recording is missing, start times '
+                    'are not aligned to the master clock.'.format(
+                        Path(path).name,
+                        '?' if gate is None else gate,
+                        '?' if trigger is None else trigger,
+                    ),
+                    stacklevel=2,
+                )
+                record_start = None
+            else:
+                # the recording started with the first run directory, all later ones
+                # continue in the same SpikeGLX time base
+                offsets = _approx_master_time_offsets(reader, record_start)
+                reader._set_approx_master_time_offsets(offsets)  # pylint: disable=protected-access
         yield reader
