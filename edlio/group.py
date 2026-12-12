@@ -87,9 +87,14 @@ class EDLGroup(EDLUnit):
         old_path = None
         if child.root_path:
             old_path = child.path
-        child._parent = self
-        child.root_path = self.path
-        child.collection_id = self.collection_id
+        new_path = self.path / child.name
+        if any(c.name == child.name and c is not child for c in self._children):
+            # saving both would make one overwrite the other
+            raise ValueError(
+                'Can not add "{}" to "{}": A unit with that name already exists there.'.format(
+                    child.name, self.name
+                )
+            )
 
         # Windows Path equality ignores case even in case-sensitive directories.
         # https://docs.python.org/3.12/library/pathlib.html#general-properties
@@ -103,11 +108,26 @@ class EDLGroup(EDLUnit):
         if (
             old_path
             and old_path.is_dir()
-            and (not child.path.exists() or not old_path.samefile(child.path))
+            and not (new_path.exists() and old_path.samefile(new_path))
         ):
-            old_path.rename(child.path)
+            if new_path.exists():
+                raise ValueError(
+                    'Can not add "{}" to "{}": A unit with that name already exists there.'.format(
+                        child.name, self.name
+                    )
+                )
+            # move the data first: if this fails, the child must stay as it was
+            old_path.rename(new_path)
 
-        self._children.append(child)
+        old_parent = child._parent
+        if isinstance(old_parent, EDLGroup) and old_parent is not self:
+            old_parent._children = [c for c in old_parent._children if c is not child]
+        child._parent = self
+        child.root_path = self.path
+        child.collection_id = self.collection_id
+
+        if not any(c is child for c in self._children):
+            self._children.append(child)
 
     @property
     def datasets(self) -> T.Iterator[EDLDataset]:

@@ -177,6 +177,50 @@ def test_custom_data_paths_survive_rename(tmp_path: Path) -> None:
     assert list(aux.part_paths()) == [custom_dir / 'values.tsync']
 
 
+def test_add_child_moves_unit_between_groups(tmp_path: Path) -> None:
+    coll = _build_collection(tmp_path)
+    coll.save()
+    videos = coll.group_by_name('videos')
+    other = coll.group_by_name('other', create=True)
+    dset = videos.dataset_by_name('camera')
+
+    other.add_child(dset)
+    assert dset.parent is other
+    assert list(videos.children) == []
+    assert list(other.children) == [dset]
+    assert not (videos.path / 'camera').exists()
+    assert (other.path / 'camera' / 'camera.mkv').is_file()
+
+    # adding it again does nothing
+    other.add_child(dset)
+    assert list(other.children) == [dset]
+
+
+def test_add_child_failure_keeps_child_intact(tmp_path: Path) -> None:
+    coll = _build_collection(tmp_path)
+    coll.save()
+    videos = coll.group_by_name('videos')
+    dset = videos.dataset_by_name('camera')
+
+    # a different dataset with the same name already exists in the target group
+    other = coll.group_by_name('other', create=True)
+    existing = other.dataset_by_name('camera', create=True)
+
+    with pytest.raises(ValueError, match='already exists'):
+        other.add_child(dset)
+    assert dset.parent is videos
+    assert dset.path == videos.path / 'camera'
+    assert list(videos.children) == [dset]
+    assert list(other.children) == [existing]
+    assert list(dset.data.part_paths()) == [videos.path / 'camera' / 'camera.mkv']
+    assert (videos.path / 'camera' / 'camera.mkv').is_file()
+
+    # a new unit that was never saved must not shadow an existing one either
+    with pytest.raises(ValueError, match='already exists'):
+        videos.add_child(edlio.EDLDataset('camera'))
+    assert list(videos.children) == [dset]
+
+
 def test_save_dataset_without_parts_omits_data(tmp_path: Path) -> None:
     coll = edlio.EDLCollection('rec')
     coll.root_path = tmp_path
