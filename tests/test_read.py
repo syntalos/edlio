@@ -440,13 +440,19 @@ def test_load_multipart_video(samples_dir: Path, tmp_path: Path) -> None:
     video_fname = samples_dir / 'recovered1' / 'videos' / 'camera' / '1c0d7e42-camera.mkv'
     video_fnames = [video_fname, video_fname]
 
-    def make_aux_data(*counts: int) -> EDLDataFile:
+    def make_aux_data(*counts: int, restart: bool = True) -> EDLDataFile:
         aux_data = EDLDataFile(tmp_path, file_type='tsync')
+        first = 0
         for i, count in enumerate(counts):
             fname = 'ts{}-{}.tsync'.format(len(counts), i)
-            # frame numbers start again in every file, the times continue
-            write_tsync(tmp_path / fname, [(n, (i * 100 + n) * 40000) for n in range(count)])
+            if restart:
+                # frame numbers start again in every file, the times continue
+                times = [(n, (i * 100 + n) * 40000) for n in range(count)]
+            else:
+                times = [(n, n * 40000) for n in range(first, first + count)]
+            write_tsync(tmp_path / fname, times)
             aux_data.parts.append(EDLDataPart(fname, i))
+            first += count
         return aux_data
 
     with warnings.catch_warnings():
@@ -457,7 +463,7 @@ def test_load_multipart_video(samples_dir: Path, tmp_path: Path) -> None:
     assert frames[24].time == 100 * 40000 * ureg.usec
 
     # spare timestamps of the first file must not be used for frames of the second one
-    with pytest.warns(UserWarning, match='ended 6 frame'):
+    with pytest.warns(UserWarning, match='1c0d7e42-camera.mkv" ended 6 frame'):
         frames = list(load_video_data(video_fnames, [make_aux_data(30, 24)]))
     assert len(frames) == 48
     assert frames[23].time == 23 * 40000 * ureg.usec
@@ -473,6 +479,15 @@ def test_load_multipart_video(samples_dir: Path, tmp_path: Path) -> None:
     assert frames[-1].index == 23
     with pytest.raises(ValueError, match='ran out at frame 23'):
         list(load_video_data(video_fnames, [make_aux_data(23, 24)]))
+
+    # timestamp files that keep counting are not tied to the video files, so they
+    # may be split at any frame
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        frames = list(load_video_data(video_fnames, [make_aux_data(30, 18, restart=False)]))
+    assert len(frames) == 48
+    assert [frames[i].index for i in (0, 24, 30, 47)] == [0, 24, 30, 47]
+    assert frames[30].time == 30 * 40000 * ureg.usec
 
     # a single file with all timestamps is still read as one long list
     with warnings.catch_warnings():

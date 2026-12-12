@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import typing as T
+import itertools
 from pathlib import Path
 from collections.abc import Generator
 
@@ -95,25 +96,22 @@ def _read_video_aux_data(
     )
 
 
-def _read_video_aux_data_parts(
-    aux_data: EDLDataFile,
-) -> Generator[Generator[tuple[int, PlainQuantity[int]], None, None], None, None]:
-    """Read the timestamps of each tsync file on its own."""
-    for tsf in aux_data.read():
-        yield _read_tsync_times(tsf)
-
-
 def _warn_about_spare_timestamps(
-    sync_map_gen: T.Iterator[tuple[int, PlainQuantity[int]]], recovered: bool
+    sync_map_gen: T.Iterator[tuple[int, PlainQuantity[int]]],
+    recovered: bool,
+    fname: Path | None = None,
 ) -> None:
-    """Warn if there are timestamps left after the last frame of a video was read."""
+    """Warn if there are timestamps left after the last frame of a video was read.
+
+    The name of the video file is only given if the timestamps belong to that one file.
+    """
     spare_count = sum(1 for _ in sync_map_gen)
     if spare_count == 0:
         return
     msg = (
-        'Video data ended {} frame(s) before its timestamps did: Frames are missing at the '
+        '{} ended {} frame(s) before its timestamps did: Frames are missing at the '
         'end of the video.'
-    ).format(spare_count)
+    ).format('Video data' if fname is None else 'Video "{}"'.format(fname), spare_count)
     if recovered:
         # the video file is not flushed as often as the timestamps are
         warn_user(
@@ -167,15 +165,22 @@ def load_data(
     # again at zero. If we have that, each video is matched with its own timestamps, so
     # a file that has too many or too few of them does not shift the times of all the
     # files after it. Otherwise all timestamps are read as one long list.
-    sync_map_gen = None
-    sync_parts_gen = None
+    sync_map_gen: T.Iterator[tuple[int, PlainQuantity[int]]] | None = None
+    sync_parts_gen: T.Iterator[T.Iterator[tuple[int, PlainQuantity[int]]]] | None = None
     if aux_data:
         if (
             aux_data.file_type == 'tsync'
             and len(video_fnames) > 1
             and len(aux_data.parts) == len(video_fnames)
         ):
-            sync_parts_gen = _read_video_aux_data_parts(aux_data)
+            tsync_files = list(aux_data.read())
+            sync_parts = [_read_tsync_times(tsf) for tsf in tsync_files]
+            if all(tsf.times.shape[0] == 0 or tsf.times[0, 0] == 0 for tsf in tsync_files[1:]):
+                sync_parts_gen = iter(sync_parts)
+            else:
+                # the frame numbers continue, so the files may be split at other frames
+                # than the videos are
+                sync_map_gen = itertools.chain.from_iterable(sync_parts)
         else:
             sync_map_gen = _read_video_aux_data(aux_data)
 
@@ -231,7 +236,7 @@ def load_data(
             part_frame_index += 1
         vc.release()
         if sync_parts_gen is not None and sync_map_gen is not None:
-            _warn_about_spare_timestamps(sync_map_gen, recovered)
+            _warn_about_spare_timestamps(sync_map_gen, recovered, fname)
 
     if sync_parts_gen is None and sync_map_gen is not None:
         _warn_about_spare_timestamps(sync_map_gen, recovered)
