@@ -237,6 +237,41 @@ def test_unit_state_recovered_warns_once(tmp_path: Path) -> None:
         edlio.load(tmp_path / 'b' / 'rec')
 
 
+def test_load_relative_and_symlinked_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_unit_tree(tmp_path, {})
+    rec_dir = tmp_path / 'rec'
+
+    # the name of the unit is the one of its directory, however we got there
+    monkeypatch.chdir(rec_dir)
+    for path in ('.', 'grp/..', '../rec'):
+        coll = edlio.load(path)
+        assert coll.name == 'rec'
+        assert coll.path == rec_dir
+        assert coll.group_by_name('grp').dataset_by_name('dset').path == rec_dir / 'grp' / 'dset'
+    monkeypatch.chdir(rec_dir / 'grp')
+    assert edlio.load('.').path == rec_dir / 'grp'
+
+    # a link with a different name loads under the name of the link
+    link_dir = tmp_path / 'links'
+    link_dir.mkdir()
+    try:
+        (link_dir / 'link_rec').symlink_to(rec_dir, target_is_directory=True)
+        (rec_dir / 'grp' / 'link_dset').symlink_to(
+            rec_dir / 'grp' / 'dset', target_is_directory=True
+        )
+    except OSError:
+        pytest.skip('Can not create symbolic links here')
+    coll = edlio.load(link_dir / 'link_rec')
+    assert coll.name == 'link_rec'
+    assert coll.path == link_dir / 'link_rec'
+    grp = coll.group_by_name('grp')
+    assert sorted(d.name for d in grp.datasets) == ['dset', 'link_dset']
+    assert grp.dataset_by_name('link_dset').path == link_dir / 'link_rec' / 'grp' / 'link_dset'
+    # loading must never move anything around
+    assert (rec_dir / 'grp' / 'dset' / 'manifest.toml').is_file()
+    assert (rec_dir / 'grp' / 'link_dset').is_symlink()
+
+
 def test_data_parts_in_subdirectories(tmp_path: Path) -> None:
     dset_dir = tmp_path / 'dset'
     _write_manifest(

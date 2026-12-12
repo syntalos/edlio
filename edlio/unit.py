@@ -201,8 +201,14 @@ class EDLUnit:
         if not mf:
             mf = {}
 
+        if path.name in ('', '.', '..'):
+            # paths like "." have no usable last component to name the unit after
+            path = path.resolve()
+        # Keep the name we were asked for, even if it is a symbolic link to a directory
+        # with a different name. We must not resolve the link itself, as the unit
+        # would then no longer be found below its root path.
         self._name = path.name
-        self._root_path = path.resolve().parent
+        self._root_path = path.parent.resolve()
 
         self._attrs = {}
         if not mf:
