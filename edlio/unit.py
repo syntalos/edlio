@@ -234,7 +234,7 @@ class EDLUnit:
             raise EDLError(
                 (
                     'Can not load EDL unit "{}": The recording was interrupted and never finished '
-                    '(maybe something crashed or lost power?). You may be able to repai it with '
+                    '(maybe something crashed or lost power?). You may be able to repair it with '
                     'EDL Doctor (part of Syntalos) before loading it.'
                 ).format(unit_path)
             )

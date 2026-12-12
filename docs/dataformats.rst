@@ -105,7 +105,7 @@ Electrophysiology
 Intan RHD
 ---------
 
-The `Intan Technologies <http://intantech.com>`_  "Tranditional" RHD format version 1.3 is used for
+The `Intan Technologies <http://intantech.com>`_  "Traditional" RHD format version 1.3 is used for
 raw electrophysiology data recorded directly by Syntalos.
 It is very fast and efficient to write during data acquisition, while also being a simple binary format that is easy to read
 in many programming languages and that is widely supported.
