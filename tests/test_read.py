@@ -805,31 +805,79 @@ def test_load_spikeglx_without_start_time(samples_dir: Path, tmp_path: Path) -> 
     assert not reader.has_master_start_time
 
 
-def test_load_spikeglx_without_first_gate(samples_dir: Path, tmp_path: Path) -> None:
+def _move_spikeglx_sample_to_gate(samples_dir: Path, tmp_path: Path, gate: int) -> Path:
+    """Copy the SpikeGLX sample, with its data written by another gate than the first one."""
     import shutil
 
     shutil.copytree(samples_dir / 'spikeglx1', tmp_path / 'spikeglx1')
     dset_dir = tmp_path / 'spikeglx1' / 'spikeglx' / 'sglx-data'
-
-    # pretend that the first gate was lost and the data starts with the second one
+    gate_suffix = '_g{}'.format(gate)
     for path in sorted(dset_dir.rglob('*_g0*'), key=lambda p: len(p.parts), reverse=True):
         if path.suffix == '.meta':
             path.write_text(
-                path.read_text(encoding='utf-8').replace('_g0', '_g1'), encoding='utf-8'
+                path.read_text(encoding='utf-8').replace('_g0', gate_suffix), encoding='utf-8'
             )
-        path.rename(path.with_name(path.name.replace('_g0', '_g1')))
+        path.rename(path.with_name(path.name.replace('_g0', gate_suffix)))
     mf_fname = dset_dir / 'manifest.toml'
     mf_fname.write_text(
-        mf_fname.read_text(encoding='utf-8').replace('_g0', '_g1'), encoding='utf-8'
+        mf_fname.read_text(encoding='utf-8').replace('_g0', gate_suffix), encoding='utf-8'
     )
+    return tmp_path / 'spikeglx1'
 
-    dset = edlio.load(tmp_path / 'spikeglx1').group_by_name('spikeglx').dataset_by_name('sglx-data')
+
+def test_load_spikeglx_without_first_gate(samples_dir: Path, tmp_path: Path) -> None:
+    # pretend that the first gate was lost and the data starts with the second one
+    coll_dir = _move_spikeglx_sample_to_gate(samples_dir, tmp_path, 1)
+
+    dset = edlio.load(coll_dir).group_by_name('spikeglx').dataset_by_name('sglx-data')
     with pytest.warns(UserWarning, match='starts with gate 1 and trigger 0'):
         readers = list(dset.read_data())
     assert len(readers) == 1
     assert not readers[0].has_master_start_time
     assert readers[0].get_approx_master_t_start('imec0.ap') is None
     assert readers[0].get_signal_t_start(0, 0, 0) == pytest.approx(19008 / 30000)
+
+
+def test_load_spikeglx_gate_only(samples_dir: Path, tmp_path: Path) -> None:
+    import warnings
+
+    # SpikeGLX was already running, and Syntalos opened its third gate
+    coll_dir = _move_spikeglx_sample_to_gate(samples_dir, tmp_path, 2)
+    attrs_fname = coll_dir / 'spikeglx' / 'sglx-remote' / 'attributes.toml'
+    attrs = attrs_fname.read_text(encoding='utf-8')
+    attrs = attrs.replace("run_control = 'full-control'", "run_control = 'gate-only'")
+
+    def read_first_reader(remote_attrs: str) -> T.Any:
+        attrs_fname.write_text(remote_attrs, encoding='utf-8')
+        dset = edlio.load(coll_dir).group_by_name('spikeglx').dataset_by_name('sglx-data')
+        return next(dset.read_data())
+
+    for remote_attrs in (
+        attrs.replace('last_gate_index = 0', 'last_gate_index = 2'),
+        # without knowing the gate, we can only check the trigger
+        attrs.replace('last_gate_index = 0\n', ''),
+    ):
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            reader = read_first_reader(remote_attrs)
+        assert reader.has_master_start_time
+        assert reader.get_approx_master_t_start('imec0.ap').to(ureg.sec).magnitude == pytest.approx(
+            0.024768
+        )
+
+    # the data must start with the gate that Syntalos opened
+    with pytest.warns(UserWarning, match='starts with gate 2 and trigger 0 instead of gate 3'):
+        reader = read_first_reader(attrs.replace('last_gate_index = 0', 'last_gate_index = 3'))
+    assert not reader.has_master_start_time
+
+    # if Syntalos started the SpikeGLX run, the data must start with its first gate
+    with pytest.warns(UserWarning, match='starts with gate 2 and trigger 0 instead of gate 0'):
+        reader = read_first_reader(
+            attrs.replace("run_control = 'gate-only'", "run_control = 'full-control'").replace(
+                'last_gate_index = 0', 'last_gate_index = 2'
+            )
+        )
+    assert not reader.has_master_start_time
 
 
 def test_warnings_point_to_caller(samples_dir: Path, tmp_path: Path) -> None:

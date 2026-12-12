@@ -44,8 +44,11 @@ constant offset from SpikeGLX time to master time for each stream from it::
     t_master = t_spikeglx + offset
 
 The first sample is the one of the first run directory (the first gate), all later ones use the
-same offset. If the data does not start with the first gate and trigger (``g0_t0``), the start of
-the recording is missing and no offset is computed at all.
+same offset. If Syntalos started the SpikeGLX run, the data must start with its first gate and
+trigger (``g0_t0``). If SpikeGLX was already running and Syntalos only opened a gate of that run
+("gate-only" run control), the data must start with that gate (``last_gate_index`` of the
+remote-control dataset) and its first trigger. Otherwise the start of the recording is missing
+and no offset is computed at all.
 
 This is a **rough** alignment of the start of the data, and nothing more. SpikeGLX does not start
 writing at the instant it acknowledges the command (and with a trigger mode other than "immediate"
@@ -256,9 +259,8 @@ def _find_remote_ctl_dataset(dataset: EDLDataset | None) -> EDLDataset | None:
     return ctl_dset
 
 
-def _record_start_time(dataset: EDLDataset | None) -> float | None:
+def _record_start_time(ctl_dset: EDLDataset | None) -> float | None:
     """Get the master-clock time (in seconds) at which the SpikeGLX recording was started."""
-    ctl_dset = _find_remote_ctl_dataset(dataset)
     if ctl_dset is None:
         return None
 
@@ -301,6 +303,22 @@ def _approx_master_time_offsets(reader: SpikeGLXIO, record_start: float) -> dict
             reader.get_signal_t_start(0, 0, stream_index)
         )
     return offsets
+
+
+def _expected_first_gate(ctl_dset: EDLDataset) -> int | None:
+    """Get the index of the gate that the data of the recording starts with.
+
+    None means that the gate is not known.
+    """
+    if ctl_dset.attributes.get('run_control') != 'gate-only':
+        # Syntalos started the SpikeGLX run, so the recording starts with its first gate
+        return 0
+
+    # SpikeGLX was already running, and Syntalos only opened one gate of that run
+    gate = ctl_dset.attributes.get('last_gate_index')
+    if isinstance(gate, bool) or not isinstance(gate, int) or gate < 0:
+        return None
+    return gate
 
 
 def _first_gate_and_trigger(reader: SpikeGLXIO) -> tuple[int | None, int | None]:
@@ -346,24 +364,36 @@ def load_data(
     align_start
         Roughly align the start of the data to the Syntalos master clock.
     """
-    record_start = _record_start_time(dataset) if align_start else None
+    record_start: float | None = None
+    expected_gate: int | None = 0
+    if align_start:
+        ctl_dset = _find_remote_ctl_dataset(dataset)
+        record_start = _record_start_time(ctl_dset)
+        if ctl_dset is not None:
+            expected_gate = _expected_first_gate(ctl_dset)
 
     offsets: dict[str, float] | None = None
     for path in part_paths:
         reader = EDLSpikeGLXReader(path, offsets)
         if record_start is not None and offsets is None:
             gate, trigger = _first_gate_and_trigger(reader)
-            if gate not in (None, 0) or trigger not in (None, 0):
+            gate_valid = gate is None or expected_gate is None or gate == expected_gate
+            if not gate_valid or trigger not in (None, 0):
                 # The recording was started with the very first file that was written. If that
                 # one is missing, we would place data at the start that was acquired much later.
                 # This should not happen for runs that Syntalos controlled.
                 warn_user(
-                    'SpikeGLX data in "{}" starts with gate {} and trigger {} instead of the '
-                    'first one. The data from the start of the recording is missing, start times '
-                    'are not aligned to the master clock.'.format(
+                    'SpikeGLX data in "{}" starts with gate {} and trigger {} instead of {}. '
+                    'The data from the start of the recording is missing, start times are not '
+                    'aligned to the master clock.'.format(
                         Path(path).name,
                         '?' if gate is None else gate,
                         '?' if trigger is None else trigger,
+                        (
+                            'the first trigger'
+                            if expected_gate is None
+                            else 'gate {} and trigger 0'.format(expected_gate)
+                        ),
                     ),
                 )
                 record_start = None
