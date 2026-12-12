@@ -260,12 +260,26 @@ class EDLDataset(EDLUnit):
 
     @root_path.setter
     def root_path(self, path: os.PathLike[str]) -> None:
+        old_path = self.path if (self._root_path and self._name) else None
         self._root_path = Path(path)
-        # keep the main data file's base path in sync, so that parts can be
-        # added to a freshly created dataset (e.g. via data.new_part()) once
-        # the dataset has been given a location.
-        if self._name:
-            self._data.base_path = self.path
+        self._update_data_base_paths(old_path)
+
+    def change_name(self, new_name: str) -> None:
+        old_path = self.path if (self._root_path and self._name) else None
+        EDLUnit.change_name(self, new_name)
+        self._update_data_base_paths(old_path)
+
+    def _update_data_base_paths(self, old_path: Path | None) -> None:
+        """Make our data files follow the dataset to its current location."""
+        if not self._root_path or not self._name:
+            return
+        # Data files without a base path get one, so that parts can be added to a
+        # freshly created dataset (e.g. via data.new_part()) once the dataset has
+        # been given a location.
+        for df in [self._data] + self._aux_data:
+            # leave data alone that was deliberately placed somewhere else
+            if df.base_path is None or df.base_path == old_path:
+                df.base_path = self.path
 
     @property
     def data(self) -> EDLDataFile:
@@ -286,6 +300,8 @@ class EDLDataset(EDLUnit):
     def add_aux_data(self, adf: EDLDataFile) -> None:
         if adf._dataset is None:
             adf._dataset = self
+        if self._root_path and self._name and adf.base_path is None:
+            adf.base_path = self.path
         self._aux_data.append(adf)
 
     def _parse_data_md(self, d: dict[str, T.Any]) -> EDLDataFile:

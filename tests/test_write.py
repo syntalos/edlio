@@ -129,6 +129,54 @@ def test_parts_outside_of_dataset_are_rejected(tmp_path: Path) -> None:
         dset.save()
 
 
+def test_data_paths_follow_renamed_units(tmp_path: Path) -> None:
+    coll = _build_collection(tmp_path)
+    coll.save()
+    coll = edlio.load(tmp_path / 'myrec')
+    videos = coll.group_by_name('videos')
+    dset = videos.dataset_by_name('camera')
+
+    def check_paths() -> None:
+        assert list(dset.data.part_paths()) == [dset.path / 'camera.mkv']
+        assert list(dset.aux_data[0].part_paths()) == [dset.path / 'camera.tsync']
+        assert (dset.path / 'camera.mkv').read_bytes() == b'not-a-real-video'
+        assert (dset.path / 'camera.tsync').read_bytes() == b'not-a-real-tsync'
+
+    check_paths()
+    dset.change_name('cam-renamed')
+    assert dset.path == tmp_path / 'myrec' / 'videos' / 'cam-renamed'
+    check_paths()
+    videos.change_name('vids')
+    assert dset.path == tmp_path / 'myrec' / 'vids' / 'cam-renamed'
+    check_paths()
+    coll.change_name('otherrec')
+    assert dset.path == tmp_path / 'otherrec' / 'vids' / 'cam-renamed'
+    check_paths()
+
+    # moving the dataset to another group works the same way
+    coll.group_by_name('other', create=True).add_child(dset)
+    assert dset.path == tmp_path / 'otherrec' / 'other' / 'cam-renamed'
+    check_paths()
+
+
+def test_custom_data_paths_survive_rename(tmp_path: Path) -> None:
+    coll = edlio.EDLCollection('rec')
+    coll.root_path = tmp_path
+    dset = coll.dataset_by_name('numbers', create=True)
+
+    # data that was deliberately placed outside of the dataset stays where it is
+    custom_dir = tmp_path / 'custom'
+    dset.data = EDLDataFile(custom_dir, file_type='csv')
+    dset.data.new_part('values.csv')
+    aux = EDLDataFile(custom_dir, file_type='tsync')
+    aux.new_part('values.tsync')
+    dset.add_aux_data(aux)
+
+    dset.change_name('renamed')
+    assert list(dset.data.part_paths()) == [custom_dir / 'values.csv']
+    assert list(aux.part_paths()) == [custom_dir / 'values.tsync']
+
+
 def test_save_dataset_without_parts_omits_data(tmp_path: Path) -> None:
     coll = edlio.EDLCollection('rec')
     coll.root_path = tmp_path
