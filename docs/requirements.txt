@@ -1,6 +1,6 @@
 -r ../requirements.txt
 sphinx>=6.0
-pygments>=2.21.0
+pygments>=2.21.1
 pydata-sphinx-theme
 sphinx-autodoc-typehints
 neo
